@@ -1,7 +1,7 @@
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.test_pages import SLOW, order, row, student_join, teacher_login
+from tests.e2e.test_pages import SLOW, expect_order, row, student_join, teacher_login
 
 pytestmark = pytest.mark.e2e
 
@@ -28,7 +28,7 @@ def test_student_defers_and_returns_while_the_teacher_sees_it_and_closes_registr
     expect(other_page.locator("#ready-btn")).to_be_visible()
     expect(page.locator("#position")).to_have_text("1", timeout=SLOW)
     expect(row(teacher, "Борис Петров")).to_contain_text("не готов", timeout=SLOW)
-    assert order(teacher) == ["Анна Иванова", "Борис Петров"]
+    expect_order(teacher, ["Анна Иванова", "Борис Петров"])
 
     other_page.click("#ready-btn")
     expect(other_page.locator("#position")).to_have_text("1", timeout=SLOW)

@@ -33,6 +33,10 @@ def order(page: Page) -> list[str]:
     return [cells.split("\t")[1] for cells in page.locator("#entries tr").all_inner_texts()]
 
 
+def expect_order(page: Page, names: list[str]) -> None:
+    expect(page.locator("#entries tr td:nth-child(2)")).to_have_text(names, timeout=SLOW)
+
+
 def test_student_joins_by_code_and_sees_position(page: Page, open_session, shot):
     session = open_session()
     student_join(page, session["code"], "Анна Иванова")
@@ -142,7 +146,7 @@ def test_teacher_full_flow_next_skip_requeue_promote_close(
 
     row(page, "Анна").get_by_text("Вернуть").click()
     expect(row(page, "Анна")).to_contain_text("ждёт")
-    assert order(page) == ["Клара", "Борис", "Анна"]
+    expect_order(page, ["Клара", "Борис", "Анна"])
 
     page.once("dialog", lambda dialog: dialog.accept())
     page.click("#close-btn")

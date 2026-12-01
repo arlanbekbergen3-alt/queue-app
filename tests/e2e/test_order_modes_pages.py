@@ -1,7 +1,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.test_pages import SLOW, order, row, teacher_login
+from tests.e2e.test_pages import SLOW, expect_order, order, row, teacher_login
 from tests.e2e.test_protocol_pages import login_as
 
 pytestmark = pytest.mark.e2e
@@ -93,14 +93,14 @@ def test_ready_students_go_first_and_perks_are_visible_everywhere(
 
     teacher_ctx, teacher = teacher_page(browser, live_server, session)
     expect(row(teacher, "Вторая Готовая")).to_contain_text("готов сразу", timeout=SLOW)
-    assert order(teacher) == ["Вторая Готовая", "Первая Спокойная"]
+    expect_order(teacher, ["Вторая Готовая", "Первая Спокойная"])
     expect(teacher.locator("#queue-modes")).to_contain_text("бонус +2")
 
     first.click("#readynow-btn")
     expect(first.locator("#ready-state")).to_have_text("Готов сдать сразу", timeout=SLOW)
     expect(first.locator("#position")).to_have_text("1", timeout=SLOW)
     expect(second.locator("#position")).to_have_text("2", timeout=SLOW)
-    assert order(teacher) == ["Первая Спокойная", "Вторая Готовая"]
+    expect_order(teacher, ["Первая Спокойная", "Вторая Готовая"])
     second.click("#readynow-btn")
     expect(second.locator("#ready-state")).to_have_text("Ещё готовлюсь", timeout=SLOW)
     expect(second.locator("#position")).to_have_text("2", timeout=SLOW)

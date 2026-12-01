@@ -35,6 +35,12 @@ for (let index = 0; index < SESSIONS; index += 1) {
 export const options = {
   scenarios,
   summaryTrendStats: ["avg", "min", "med", "p(90)", "p(95)", "p(99)", "max"],
+  thresholds: Object.fromEntries(
+    ["join", "me", "queue", "budget", "next", "grade"].map((name) => [
+      `http_req_duration{name:${name}}`,
+      ["p(95)<600000"],
+    ]),
+  ),
 };
 
 const json = { "Content-Type": "application/json" };

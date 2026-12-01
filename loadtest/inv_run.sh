@@ -34,8 +34,9 @@ free_mb() {
 
 FREE=$(free_mb)
 echo "$LABEL free_mb_before=$FREE" > "$OUT/$LABEL-state.txt"
-if [ "$FREE" -lt 2048 ]; then
-  echo "free memory below 2 GB: $FREE MB" >&2
+MIN_FREE_MB="${MIN_FREE_MB:-2048}"
+if [ "$FREE" -lt "$MIN_FREE_MB" ]; then
+  echo "free memory below $MIN_FREE_MB MB: $FREE MB" >&2
   exit 3
 fi
 

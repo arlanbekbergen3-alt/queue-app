@@ -108,7 +108,7 @@ app = FastAPI(
     title="Queue API",
     description="Live queue for in-class assignment checks: students join by session code, "
     "see their position and estimated wait, the teacher calls the next student.",
-    version="0.1.0",
+    version="1.0.0",
 )
 
 app.include_router(auth_router, prefix=API_V1_PREFIX)

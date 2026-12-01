@@ -88,6 +88,30 @@ def test_a_student_picks_their_name_from_the_list_and_cannot_type_another(
     other.close()
 
 
+def test_when_everyone_on_the_list_has_joined_the_page_says_so_instead_of_a_free_name_field(
+    browser, live_server, api, open_session
+):
+    teacher = open_session("Зачёт", group="ИС-22")
+    upload(api, teacher, text="Иванов Иван")
+    api.put(
+        f"/sessions/{teacher['code']}/settings",
+        headers=teacher["headers"],
+        json={"roster_only": True},
+    )
+    joined = api.post(
+        f"/sessions/{teacher['code']}/join",
+        json={"name": "Иванов Иван", "token": "t" * 32},
+    )
+    assert joined.status_code == 200, joined.text
+
+    ctx, late = student(browser, live_server, teacher["code"])
+    expect(late.locator("#roster-box")).to_be_visible(timeout=SLOW)
+    expect(late.locator("#roster-hint")).to_contain_text("Все из списка группы уже записались")
+    expect(late.locator("#roster-list button")).to_have_count(0)
+    expect(late.locator("#name")).to_have_attribute("readonly", "")
+    ctx.close()
+
+
 def test_without_the_restriction_the_list_helps_but_any_name_still_works(
     browser, live_server, api, open_session
 ):

@@ -204,6 +204,19 @@ async def list_submissions(code: str, teacher: CurrentTeacher, service: Protocol
     return await service.list_submissions(code, teacher.id)
 
 
+@router.get("/sessions/{code}/grades.csv", response_class=Response)
+async def export_grades(code: str, teacher: CurrentTeacher, service: ProtocolServiceDep):
+    session_code, content = await service.export_grades(code, teacher.id)
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="grades-{session_code}.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/sessions/{code}/submissions/current", response_model=SubmissionOut)
 async def current_submission(code: str, teacher: CurrentTeacher, service: ProtocolServiceDep):
     return await service.current_submission(code, teacher.id)

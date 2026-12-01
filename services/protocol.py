@@ -52,6 +52,7 @@ from schemas.protocol import (
     SubmissionQuestionOut,
 )
 from services.criteria_presets import PRESETS, find_preset
+from services.grades_export import GradeRow, render_grades_csv
 from services.grading_checks import (
     check_deviation,
     deviation_text,
@@ -442,6 +443,31 @@ class ProtocolService:
         session = await self._owned_session(code, teacher_id)
         rows = await self.repo.list_session_submissions(session.id)
         return [await self._submission_out(s, ticket) for s, ticket in rows]
+
+    async def export_grades(self, code: str, teacher_id: str) -> tuple[str, str]:
+        session = await self._owned_session(code, teacher_id)
+        columns: dict[str, tuple[int, str]] = {}
+        rows: list[GradeRow] = []
+        for submission, ticket, name in await self.repo.completed_for_export(session.id):
+            points: dict[str, int] = {}
+            for score, criterion in await self.repo.scores(submission.id):
+                columns.setdefault(criterion.id, (criterion.position, criterion.name))
+                points[criterion.id] = score.points
+            rows.append(
+                GradeRow(
+                    ticket=ticket,
+                    name=name,
+                    attempt=submission.attempt_number,
+                    ended_at=submission.ended_at,
+                    total=submission.total_points,
+                    max_points=submission.max_points,
+                    bonus=submission.bonus_points,
+                    comment=submission.comment,
+                    points=points,
+                )
+            )
+        ordered = sorted(columns.items(), key=lambda item: item[1][0])
+        return session.code, render_grades_csv([(key, label) for key, (_, label) in ordered], rows)
 
     async def current_submission(self, code: str, teacher_id: str) -> SubmissionOut:
         session = await self._owned_session(code, teacher_id)

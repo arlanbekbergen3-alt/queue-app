@@ -184,6 +184,18 @@ class ProtocolRepository:
         )
         return (await self.db.execute(stmt)).all()
 
+    async def completed_for_export(self, session_id: str) -> Sequence[Row]:
+        stmt = (
+            select(SubmissionORM, EntryORM.ticket, EntryORM.name)
+            .join(EntryORM, EntryORM.id == SubmissionORM.entry_id)
+            .where(
+                SubmissionORM.session_id == session_id,
+                SubmissionORM.status == SubmissionStatus.COMPLETED,
+            )
+            .order_by(EntryORM.ticket, SubmissionORM.attempt_number)
+        )
+        return (await self.db.execute(stmt)).all()
+
     async def completed_for_analytics(
         self, assignment_id: str, session_id: str | None
     ) -> list[tuple[SubmissionORM, int, dict[str, int]]]:

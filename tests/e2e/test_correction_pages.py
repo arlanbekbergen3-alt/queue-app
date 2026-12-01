@@ -56,3 +56,17 @@ def test_a_double_click_on_save_writes_one_journal_entry(page: Page, api, open_s
     completed = next(s for s in submissions if s["status"] == "completed")
     audit = api.get(f"/submissions/{completed['id']}/audit", headers=teacher["headers"]).json()
     assert len([a for a in audit if a["action"] == "correct"]) == 1
+
+
+def test_the_teacher_downloads_grades_as_a_csv_file(page: Page, api, open_session):
+    teacher = finished_submission(page, api, open_session)
+
+    with page.expect_download() as download_info:
+        page.get_by_role("button", name="Скачать оценки (CSV для Excel)").click()
+
+    download = download_info.value
+    assert download.suggested_filename == f"grades-{teacher['code']}.csv"
+    text = open(download.path(), encoding="utf-8-sig").read()
+    assert text.splitlines()[0].startswith("Талон;Имя;Попытка")
+    assert "Борис" in text
+    expect(page.locator("#export-err")).to_have_text("")

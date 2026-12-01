@@ -109,6 +109,7 @@ stateDiagram-v2
 | `PUT /sessions/{code}/assignment` | преподаватель | подключить работу к сессии |
 | `GET /sessions/{code}/submissions[/current]`, `GET /submissions/{id}` | преподаватель | сдачи сессии, вопросы, баллы |
 | `PUT /submissions/{id}/grades`, `POST .../complete`, `POST .../correct`, `GET .../audit` | преподаватель | черновик оценок, завершение, правка с причиной, журнал |
+| `GET /sessions/{code}/grades.csv` | преподаватель | завершённые сдачи сессии файлом CSV для Excel (`;`, UTF-8 с BOM): талон, имя, попытка, баллы по критериям, бонус, итог |
 | `GET /sessions/{code}/me/submission` | студент (`X-Entry-Token`) | свои вопросы и разбивка баллов после завершения |
 | `POST /assignments/{id}/ai/draft`, `GET /ai/jobs/{id}`, `POST /ai/jobs/{id}/approve`, `GET /ai/status` | преподаватель | черновик банка от модели (фоновая задача), утверждение |
 | `GET /practice/{code}`, `POST /practice/{code}/check`, `GET /practice/{code}/jobs/{id}` | студент | тренировка (не оценка) |

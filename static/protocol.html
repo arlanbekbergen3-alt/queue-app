@@ -233,6 +233,8 @@
         <div id="current" class="muted">Нет вызванного студента.</div>
         <h3>Завершённые и прочие</h3>
         <div class="list" id="done"></div>
+        <div class="row"><button class="ghost" id="export-grades">Скачать оценки (CSV для Excel)</button></div>
+        <div class="err" id="export-err"></div>
         <h3>Аналитика сдач</h3>
         <div class="muted">Сводные данные для самоанализа. Студенты показываются только номером талона.</div>
         <div class="row"><button class="ghost" id="an-session">По этой сессии</button><button class="ghost" id="an-assignment">По всей работе</button></div>
@@ -1193,6 +1195,21 @@ async function loadAnalytics(path) {
   renderWeak(a);
   $("an-fair").replaceChildren(fairBlock(a.fairness));
 }
+$("export-grades").addEventListener("click", () => guarded("export-err", async () => {
+  let response;
+  try {
+    response = await fetch(API + "/sessions/" + sessionCode + "/grades.csv", { headers: { Authorization: "Bearer " + token } });
+  } catch {
+    throw new Error("Нет связи с сервером. Проверьте подключение и повторите");
+  }
+  if (!response.ok) throw new Error("Не удалось скачать оценки: ошибка " + response.status);
+  const url = URL.createObjectURL(await response.blob());
+  const link = el("a", { href: url, download: "grades-" + sessionCode + ".csv" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}));
 $("an-session").addEventListener("click", () => guarded("an-err", async () => {
   await loadAnalytics("/sessions/" + sessionCode + "/analytics");
 }));

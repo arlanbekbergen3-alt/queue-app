@@ -231,7 +231,16 @@ function hideRoster() {
 }
 async function showRoster(code, only) {
   const roster = await request("/" + encodeURIComponent(code) + "/roster");
-  if (previewCode !== code || !roster.names.length) return;
+  if (previewCode !== code) return;
+  if (!roster.names.length) {
+    if (!only) return;
+    $("roster-hint").textContent = "Все из списка группы уже записались. Если вас нет в очереди, подойдите к преподавателю";
+    $("name").readOnly = true;
+    $("name").value = "";
+    $("name").placeholder = "Свободных имён в списке нет";
+    $("roster-box").classList.remove("hidden");
+    return;
+  }
   const list = $("roster-list");
   list.replaceChildren();
   for (const name of roster.names) {

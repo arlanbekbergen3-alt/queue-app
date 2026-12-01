@@ -1,0 +1,30 @@
+
+     ✓ join 200
+     ✓ queue 200
+     ✓ me 200
+     ✓ grade 200
+
+     checks.........................: 100.00% 7555 out of 7555
+     data_received..................: 9.0 MB  92 kB/s
+     data_sent......................: 1.2 MB  13 kB/s
+     http_req_blocked...............: avg=309.99µs min=2.49µs  med=281.37µs p(90)=398.87µs p(95)=457.78µs p(99)=967.76µs max=21.56ms 
+     http_req_connecting............: avg=225.25µs min=0s      med=198.84µs p(90)=289.02µs p(95)=331.54µs p(99)=727.08µs max=21.48ms 
+     http_req_duration..............: avg=17.88ms  min=2.99ms  med=7.13ms   p(90)=25.84ms  p(95)=44.66ms  p(99)=181.24ms max=1.29s   
+       { expected_response:true }...: avg=17.88ms  min=2.99ms  med=7.13ms   p(90)=25.84ms  p(95)=44.66ms  p(99)=181.24ms max=1.29s   
+     ✓ { name:budget }..............: avg=25.82ms  min=3.66ms  med=9.69ms   p(90)=24.65ms  p(95)=42.72ms  p(99)=500.35ms max=863ms   
+     ✓ { name:grade }...............: avg=76.4ms   min=24.9ms  med=74.16ms  p(90)=121.11ms p(95)=134.92ms p(99)=147.54ms max=150.69ms
+     ✓ { name:join }................: avg=57.51ms  min=10.35ms med=19.49ms  p(90)=75.3ms   p(95)=246.16ms p(99)=843.69ms max=1.29s   
+     ✓ { name:me }..................: avg=12.9ms   min=2.99ms  med=6.5ms    p(90)=21.47ms  p(95)=31.77ms  p(99)=101.16ms max=898ms   
+     ✓ { name:next }................: avg=58.8ms   min=25.58ms med=60.99ms  p(90)=79.03ms  p(95)=83.29ms  p(99)=87.44ms  max=88.48ms 
+     ✓ { name:queue }...............: avg=37.06ms  min=6.42ms  med=12.29ms  p(90)=33.75ms  p(95)=97.91ms  p(99)=820.49ms max=959.03ms
+     http_req_failed................: 0.00%   0 out of 7795
+     http_req_receiving.............: avg=125µs    min=34.81µs med=107.22µs p(90)=150.73µs p(95)=181.56µs p(99)=422.88µs max=24.71ms 
+     http_req_sending...............: avg=56.37µs  min=8.47µs  med=47.03µs  p(90)=79.63µs  p(95)=95.32µs  p(99)=149.69µs max=11.7ms  
+     http_req_tls_handshaking.......: avg=0s       min=0s      med=0s       p(90)=0s       p(95)=0s       p(99)=0s       max=0s      
+     http_req_waiting...............: avg=17.7ms   min=2.84ms  med=6.97ms   p(90)=25.55ms  p(95)=44.37ms  p(99)=181.09ms max=1.29s   
+     http_reqs......................: 7795    79.718892/s
+     iteration_duration.............: avg=1m13s    min=15.07s  med=1m16s    p(90)=1m28s    p(95)=1m30s    p(99)=1m34s    max=1m34s   
+     iterations.....................: 636     6.504325/s
+     vus............................: 8       min=0            max=606
+     vus_max........................: 606     min=606          max=606
+

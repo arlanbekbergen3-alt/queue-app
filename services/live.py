@@ -7,12 +7,14 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.config import settings
-from core.events import add_listener
+from core.events import add_listener, remove_listener
 from core.exceptions import OverloadedError
 from db.database import AsyncSessionLocal
 from models.entry import EntryStatus
 from repositories.queue import QueueRepository
 from schemas.queue import MyEntryOut, TeacherEntryOut, TeacherQueueOut
+from services import entry_index
+from services.live_bus import PostgresBus, asyncpg_dsn
 from services.queue import QueueFlags, build_student_view
 
 logger = logging.getLogger(__name__)
@@ -166,6 +168,9 @@ class _SessionState:
     subscribers: set[Subscriber] = field(default_factory=set)
     snapshot: Snapshot | None = None
     dirty: bool = False
+    # publish() bumps version; a snapshot is current only if it was loaded after the last bump.
+    version: int = 0
+    snapshot_version: int = -1
     task: asyncio.Task | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -189,6 +194,13 @@ class Hub:
         state = self._states.get(code)
         return state.snapshot if state else None
 
+    def current_snapshot(self, code: str) -> Snapshot | None:
+        """The snapshot only if no change was published after it was loaded."""
+        state = self._states.get(code)
+        if state is None or state.snapshot_version != state.version:
+            return None
+        return state.snapshot
+
     def check_capacity(self, code: str) -> None:
         if self.count(code) >= self._max:
             self.rejected += 1
@@ -204,7 +216,9 @@ class Hub:
         try:
             async with state.lock:
                 if state.snapshot is None:
+                    version = state.version
                     state.snapshot = await self._loader(code)
+                    state.snapshot_version = version
         except BaseException:
             self.unsubscribe(code, subscriber)
             raise
@@ -225,13 +239,19 @@ class Hub:
         if state is None or not state.subscribers:
             return
         state.dirty = True
+        state.version += 1
         if state.task is None or state.task.done():
             state.task = asyncio.get_running_loop().create_task(self._refresh_loop(code, state))
+
+    def publish_all(self) -> None:
+        for code in list(self._states):
+            self.publish(code)
 
     async def _refresh_loop(self, code: str, state: _SessionState) -> None:
         while state.dirty:
             state.dirty = False
             delay = self._coalesce
+            version = state.version
             try:
                 snapshot = await self._loader(code)
             except Exception:
@@ -241,6 +261,7 @@ class Hub:
             else:
                 self.refreshes += 1
                 state.snapshot = snapshot
+                state.snapshot_version = version
                 for subscriber in list(state.subscribers):
                     subscriber.wake.set()
             await asyncio.sleep(delay)
@@ -394,3 +415,44 @@ def teacher_stream(code: str, heartbeat: float | None = None) -> AsyncIterator[s
 
 
 add_listener(hub.publish)
+
+
+def cached_student_view(code: str, token_hash: str) -> MyEntryOut | None:
+    """GET /me without a query: the entry is known and its session has a current snapshot.
+
+    Only sessions someone follows live (the teacher page, students on SSE) have a snapshot;
+    otherwise, or right after a change, the caller reads the database as before.
+    """
+    if not settings.ME_FROM_SNAPSHOT:
+        return None
+    entry_id = entry_index.lookup(code, token_hash)
+    if entry_id is None:
+        return None
+    snapshot = hub.current_snapshot(code)
+    if snapshot is None:
+        return None
+    return snapshot.student_view(entry_id)
+
+
+class LiveBusControl:
+    """Starts the PostgreSQL bus when LIVE_BUS=postgres (several processes)."""
+
+    def __init__(self) -> None:
+        self.bus: PostgresBus | None = None
+
+    def start(self) -> None:
+        if settings.LIVE_BUS != "postgres" or self.bus is not None:
+            return
+        self.bus = PostgresBus(asyncpg_dsn(settings.DATABASE_URL), hub.publish, hub.publish_all)
+        add_listener(self.bus.send)
+        self.bus.start()
+
+    async def stop(self) -> None:
+        if self.bus is None:
+            return
+        remove_listener(self.bus.send)
+        await self.bus.stop()
+        self.bus = None
+
+
+live_bus = LiveBusControl()

@@ -13,7 +13,7 @@ from core.security import pwd_context
 from db.base import Base
 from db.database import get_db
 from main import app
-from services import presence
+from services import entry_index, presence
 from services.ai_drafts import runtime as ai_runtime
 from services.auth import login_guard
 from services.live import gateway
@@ -88,6 +88,7 @@ def reset_rate_limiter():
     hourly_limiter.reset()
     presence.guard.reset()
     login_guard.reset()
+    entry_index.clear()
 
 
 @pytest_asyncio.fixture

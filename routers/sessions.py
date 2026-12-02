@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 
 from core.dependencies import CurrentTeacher, EntryToken, QueueServiceDep
 from core.ratelimit import client_ip, limit_join, limit_token
+from core.security import hash_token
 from schemas.history import SessionEventOut
 from schemas.queue import (
     JoinIn,
@@ -18,6 +19,8 @@ from schemas.queue import (
     TeacherQueueOut,
 )
 from schemas.roster import PublicRosterOut
+from services.live import cached_student_view
+from services.queue import normalize_code
 
 router = APIRouter(prefix="/sessions", tags=["Sessions"])
 
@@ -49,6 +52,9 @@ async def join(code: str, data: JoinIn, request: Request, service: QueueServiceD
 
 @router.get("/{code}/me", response_model=MyEntryOut, dependencies=[Depends(limit_token)])
 async def my_status(code: str, token: EntryToken, service: QueueServiceDep):
+    cached = cached_student_view(normalize_code(code), hash_token(token))
+    if cached is not None:
+        return cached
     return await service.my_status(code, token)
 
 

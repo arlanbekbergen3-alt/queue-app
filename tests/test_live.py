@@ -391,3 +391,83 @@ async def test_endpoint_can_be_disabled(client, room, monkeypatch):
     )
 
     assert response.status_code == 404
+
+
+def count_me_queries(monkeypatch):
+    from repositories.queue import QueueRepository
+
+    calls = {"n": 0}
+    original = QueueRepository.student_view_by_token
+
+    async def counting(self, code, token_hash):
+        calls["n"] += 1
+        return await original(self, code, token_hash)
+
+    monkeypatch.setattr(QueueRepository, "student_view_by_token", counting)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_me_is_served_from_a_current_snapshot_and_matches_the_database(
+    client, room, monkeypatch
+):
+    headers, code, students = await room("live_me_cache", ("A", "B"))
+    from_db = await my(client, code, students["B"])  # first answer learns the entry
+    stream = teacher_stream(code)
+    await event(stream)
+    calls = count_me_queries(monkeypatch)
+
+    cached = await my(client, code, students["B"])
+
+    assert calls["n"] == 0
+    assert cached == from_db
+    await stream.aclose()
+
+
+@pytest.mark.asyncio
+async def test_me_reads_the_database_until_the_snapshot_catches_up_with_a_change(
+    client, room, monkeypatch
+):
+    headers, code, students = await room("live_me_fresh", ("A", "B"))
+    await my(client, code, students["B"])
+    stream = teacher_stream(code)
+    await event(stream)
+    gate = asyncio.Event()
+    original = hub._loader
+
+    async def held(code_):
+        await gate.wait()
+        return await original(code_)
+
+    monkeypatch.setattr(hub, "_loader", held)
+
+    await act(client, headers, code, "next")
+    calls = count_me_queries(monkeypatch)
+    right_after = await my(client, code, students["B"])
+    assert right_after["position"] == 1 and right_after["now_serving"] is not None
+    assert calls["n"] == 1  # the refresh is held, so the snapshot is stale: database answered
+
+    gate.set()
+    await event(stream)  # refreshed snapshot reached the teacher
+    calls["n"] = 0
+    later = await my(client, code, students["B"])
+    assert later == right_after and calls["n"] == 0
+    await stream.aclose()
+
+
+@pytest.mark.asyncio
+async def test_me_without_live_followers_or_with_the_switch_off_reads_the_database(
+    client, room, monkeypatch
+):
+    headers, code, students = await room("live_me_off", ("A",))
+    await my(client, code, students["A"])
+    calls = count_me_queries(monkeypatch)
+    await my(client, code, students["A"])
+    assert calls["n"] == 1
+
+    stream = teacher_stream(code)
+    await event(stream)
+    monkeypatch.setattr(settings, "ME_FROM_SNAPSHOT", False)
+    await my(client, code, students["A"])
+    assert calls["n"] == 2
+    await stream.aclose()

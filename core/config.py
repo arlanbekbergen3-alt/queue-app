@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     SSE_MAX_PER_SESSION: int = Field(default=400, ge=0)
     SSE_HEARTBEAT_SECONDS: float = Field(default=15.0, gt=0)
     SSE_COALESCE_SECONDS: float = Field(default=0.3, ge=0)
+    ME_FROM_SNAPSHOT: bool = True
+    # Several uvicorn processes: live updates then go through PostgreSQL LISTEN/NOTIFY.
+    WEB_WORKERS: int = Field(default=1, ge=1, le=16)
+    LIVE_BUS: Literal["memory", "postgres"] = "memory"
 
     DB_ECHO: bool = False
     DB_POOL_SIZE: int = Field(default=30, ge=1)
@@ -118,6 +122,16 @@ class Settings(BaseSettings):
     def limits_must_be_consistent(self) -> Self:
         if self.MAX_ENTRIES_PER_SESSION < self.MAX_QUEUE_SIZE:
             raise ValueError("MAX_ENTRIES_PER_SESSION must be >= MAX_QUEUE_SIZE")
+        if self.WEB_WORKERS > 1 and self.LIVE_BUS != "postgres":
+            raise ValueError(
+                "WEB_WORKERS > 1 needs LIVE_BUS=postgres, otherwise a change made in one "
+                "process never reaches live pages connected to another"
+            )
+        if self.WEB_WORKERS > 1 and self.AI_ENABLED:
+            raise ValueError(
+                "WEB_WORKERS > 1 cannot be used with AI_ENABLED: AI jobs live in the memory "
+                "of one process, and a status request served by another would not find them"
+            )
         return self
 
 

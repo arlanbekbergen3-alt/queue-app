@@ -36,7 +36,7 @@ from schemas.queue import (
     TeacherQueueOut,
 )
 from schemas.roster import PublicRosterOut
-from services import presence
+from services import entry_index, presence
 from services.identity import find_or_create_student
 from services.ordering import (
     ORDER_PARK,
@@ -378,10 +378,12 @@ class QueueService:
             raise ConflictError("Session is full", code="session_full")
 
     async def my_status(self, code: str, token: str) -> MyEntryOut:
-        row = await self.repo.student_view_by_token(normalize_code(code), hash_token(token))
+        code, token_hash = normalize_code(code), hash_token(token)
+        row = await self.repo.student_view_by_token(code, token_hash)
         if row is None:
             await self._get_session(code)
             raise NotFoundError("Entry not found", code="entry_not_found")
+        entry_index.remember(code, token_hash, row.id)
         return self._to_student_view(row)
 
     async def live_entry_id(self, code: str, token: str) -> tuple[str, str]:

@@ -217,11 +217,20 @@ def test_valid_settings_load_with_safe_defaults():
         {"LOG_FORMAT": "xml"},
         {"LOG_LEVEL": "LOUD"},
         {"RATE_LIMIT_IP_PER_MINUTE": -1},
+        {"WEB_WORKERS": 2},
+        {"WEB_WORKERS": 2, "LIVE_BUS": "postgres", "AI_ENABLED": True},
+        {"WEB_WORKERS": 0},
+        {"LIVE_BUS": "redis"},
     ],
 )
 def test_invalid_settings_stop_the_application_at_startup(overrides):
     with pytest.raises(ValidationError):
         build(**overrides)
+
+
+def test_several_workers_are_accepted_with_the_postgres_bus_and_ai_off():
+    config = build(WEB_WORKERS=3, LIVE_BUS="postgres")
+    assert (config.WEB_WORKERS, config.LIVE_BUS, config.AI_ENABLED) == (3, "postgres", False)
 
 
 def test_missing_required_settings_are_reported(monkeypatch):

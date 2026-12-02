@@ -13,6 +13,7 @@ from db.database import AsyncSessionLocal, engine
 from models.entry import EntryORM
 from models.queue_session import QueueSessionORM, SessionStatus
 from models.student import StudentORM
+from services.maintenance import RETENTION_LOCK, single_runner
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +96,10 @@ async def retention_loop(
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            result = await purge_closed_sessions(factory, days)
+            async with single_runner(factory, RETENTION_LOCK) as mine:
+                if not mine:
+                    continue
+                result = await purge_closed_sessions(factory, days)
         except Exception:
             logger.exception("Retention cleanup failed")
             continue

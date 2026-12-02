@@ -40,7 +40,7 @@ from routers.sessions import router as sessions_router
 from routers.spaces import router as spaces_router
 from routers.templates import router as templates_router
 from services.ai_drafts import runtime as ai_runtime
-from services.live import hub
+from services.live import hub, live_bus
 from services.maintenance import reaper_loop
 from services.practice import runtime as practice_runtime
 from services.retention import retention_loop
@@ -59,6 +59,10 @@ metrics.counter_source("http_rejected_overload_total", lambda: limit_stats.rejec
 metrics.counter_source("http_rejected_rate_limit_total", lambda: limiter.rejected)
 metrics.counter_source("sse_refreshes_total", lambda: hub.refreshes)
 metrics.counter_source("sse_rejected_total", lambda: hub.rejected)
+metrics.counter_source("live_bus_sent_total", lambda: live_bus.bus.sent if live_bus.bus else 0)
+metrics.counter_source(
+    "live_bus_received_total", lambda: live_bus.bus.received if live_bus.bus else 0
+)
 
 
 @asynccontextmanager
@@ -69,6 +73,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await ai_runtime.sweep_interrupted()
     except Exception:
         logger.warning("Could not mark interrupted draft jobs", exc_info=True)
+    live_bus.start()
     if settings.SESSION_AUTO_CLOSE_HOURS > 0:
         reaper = asyncio.create_task(
             reaper_loop(
@@ -98,6 +103,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 await reaper
         await ai_runtime.shutdown()
         await practice_runtime.shutdown()
+        await live_bus.stop()
         await hub.close()
         await engine.dispose()
 

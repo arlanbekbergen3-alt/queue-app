@@ -139,14 +139,14 @@ async function request(path, options = {}) {
   if (options.body) headers["Content-Type"] = "application/json";
   let response;
   try {
-    response = await fetch(API + path, { ...options, headers });
+    response = await fetchRetrying(API + path, { ...options, headers });
   } catch {
     throw new Error("Нет связи с сервером. Проверьте подключение и повторите");
   }
   let body = null;
   try { body = await response.json(); } catch {}
   if (!response.ok) {
-    const error = new Error(MESSAGES[body?.code] || "Ошибка " + response.status);
+    const error = new Error((MESSAGES[body?.code] || "Ошибка " + response.status) + retryHint(response));
     error.code = body?.code;
     error.status = response.status;
     throw error;

@@ -332,7 +332,7 @@ async function request(path, options = {}) {
   if (options.body) headers["Content-Type"] = "application/json";
   let response;
   try {
-    response = await fetch(API + path, { ...options, headers });
+    response = await fetchRetrying(API + path, { ...options, headers });
   } catch {
     throw new Error("Нет связи с сервером. Проверьте подключение и повторите");
   }
@@ -343,7 +343,7 @@ async function request(path, options = {}) {
       ? describeValidation(body.errors) : "";
     const known = MESSAGES[body?.code];
     const missing = body?.code === "grades_incomplete" ? String(body.detail).split(": ")[1] : "";
-    const error = new Error(detailed || (known && missing ? known + ": " + missing : known) || "Ошибка " + response.status);
+    const error = new Error((detailed || (known && missing ? known + ": " + missing : known) || "Ошибка " + response.status) + retryHint(response));
     error.code = body?.code;
     error.status = response.status;
     throw error;
@@ -1198,7 +1198,7 @@ async function loadAnalytics(path) {
 $("export-grades").addEventListener("click", () => guarded("export-err", async () => {
   let response;
   try {
-    response = await fetch(API + "/sessions/" + sessionCode + "/grades.csv", { headers: { Authorization: "Bearer " + token } });
+    response = await fetchRetrying(API + "/sessions/" + sessionCode + "/grades.csv", { headers: { Authorization: "Bearer " + token } });
   } catch {
     throw new Error("Нет связи с сервером. Проверьте подключение и повторите");
   }

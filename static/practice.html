@@ -95,7 +95,7 @@ async function request(path, options = {}) {
   const headers = options.body ? { "Content-Type": "application/json" } : {};
   let response;
   try {
-    response = await fetch(API + path, { ...options, headers });
+    response = await fetchRetrying(API + path, { ...options, headers });
   } catch {
     throw Object.assign(new Error("Нет связи с сервером. Проверьте подключение и повторите"), { code: "network" });
   }
@@ -110,7 +110,7 @@ async function request(path, options = {}) {
       else if (e.type === "string_too_short") message = field + ": введите хотя бы один символ";
       else message = field + ": недопустимое значение";
     }
-    throw Object.assign(new Error(message || "Ошибка " + response.status), { code: body?.code });
+    throw Object.assign(new Error((message || "Ошибка " + response.status) + retryHint(response)), { code: body?.code });
   }
   return body;
 }

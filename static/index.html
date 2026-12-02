@@ -318,28 +318,6 @@ async function readEvents(url, headers, signal, onEvent, onActivity) {
   }
 }
 
-const RETRY_ATTEMPTS = 4;
-const RETRY_NOW_MAX_S = 15;
-const RETRY_LIMIT_MAX_S = 65;
-function retryDelaySeconds(response, code) {
-  if (code === "presence_locked") return null;
-  const header = Number(response.headers.get("Retry-After"));
-  const wait = Number.isFinite(header) && header > 0 ? header : 2;
-  const longest = response.status === 429 ? RETRY_LIMIT_MAX_S : RETRY_NOW_MAX_S;
-  return wait > longest ? null : wait + Math.random() * 1.5;
-}
-async function waitWithNote(seconds) {
-  const note = $("retry-note");
-  const until = Date.now() + seconds * 1000;
-  for (;;) {
-    const left = Math.ceil((until - Date.now()) / 1000);
-    if (left <= 0) break;
-    note.textContent = "Сервер занят, повторяем через " + left + " с…";
-    note.classList.remove("hidden");
-    await new Promise((resolve) => setTimeout(resolve, Math.min(1000, Math.max(50, until - Date.now()))));
-  }
-  note.classList.add("hidden");
-}
 async function request(path, options = {}) {
   const { idempotent, ...init } = options;
   const method = (init.method || "GET").toUpperCase();

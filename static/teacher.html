@@ -236,6 +236,7 @@
           </details>
           <div class="actions" style="margin-top:8px">
             <button class="ghost" id="projector-btn">Показать для проектора</button>
+            <button class="ghost" id="board-btn" title="Отдельное окно с номерами: кто сдаёт и кто следующий. Перетащите его на проектор">Табло очереди</button>
             <button class="ghost" id="help-btn" title="Горячие клавиши: N вызвать следующего, Enter завершить сдачу" aria-label="Горячие клавиши">? Клавиши</button>
           </div>
         </div>
@@ -829,6 +830,12 @@ function openProjector() {
   try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch {}
 }
 
+function openBoard() {
+  if (!current) return;
+  // Same-origin window.open copies sessionStorage, so the board gets the teacher token.
+  window.open("/board?code=" + encodeURIComponent(current), "queue-board-" + current);
+}
+
 function closeProjector() {
   $("projector").classList.add("hidden");
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {}
@@ -1122,7 +1129,7 @@ async function finishWork() {
         if (field) field.focus();
         return;
       }
-      await request("/submissions/" + work.submission.id + "/complete", { method: "POST", body: JSON.stringify({ scores, comment: work.comment ? work.comment.value.trim() : "" }) });
+      await request("/submissions/" + work.submission.id + "/complete", { method: "POST", headers: { "Idempotency-Key": completeKey(work.submission.id) }, body: JSON.stringify({ scores, comment: work.comment ? work.comment.value.trim() : "" }) });
     }
     work.key = "";
     await refresh();
@@ -1396,6 +1403,7 @@ $("start-panel").addEventListener("toggle", renderJoin);
 $("copy-link").addEventListener("click", copyLink);
 $("live-names").addEventListener("change", saveNames);
 $("projector-btn").addEventListener("click", openProjector);
+$("board-btn").addEventListener("click", openBoard);
 $("projector").addEventListener("click", closeProjector);
 $("help-btn").addEventListener("click", () => $("help-overlay").classList.remove("hidden"));
 $("help-close").addEventListener("click", () => $("help-overlay").classList.add("hidden"));

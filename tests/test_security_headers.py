@@ -15,7 +15,7 @@ from core.security_headers import SecurityHeadersMiddleware, build_csp, script_h
 from services.auth import login_guard
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
-PAGES = ("/", "/teacher", "/protocol", "/students", "/spaces", "/practice")
+PAGES = ("/", "/teacher", "/protocol", "/students", "/spaces", "/practice", "/board")
 API = "/api/v1"
 
 

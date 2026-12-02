@@ -27,6 +27,19 @@ function pointsLabel(count) {
   return counted(count, "балл", "балла", "баллов");
 }
 
+// Idempotency-Key for an action: a repeat with the same key gets the saved result.
+function requestKey() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+// One key per submission for "complete": a second press after a lost answer is a repeat.
+const completeKeys = new Map();
+function completeKey(submissionId) {
+  if (!completeKeys.has(submissionId)) completeKeys.set(submissionId, requestKey());
+  return completeKeys.get(submissionId);
+}
+
 // Retry for 429/503 with Retry-After, shared by the pages without their own copy
 // (/protocol, /students, /spaces, /practice). Same rules as / and /teacher: only GET
 // or a request rejected before its handler ran (rate_limited, overloaded) is repeated,

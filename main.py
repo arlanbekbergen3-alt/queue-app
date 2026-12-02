@@ -260,6 +260,11 @@ async def practice_page():
     return FileResponse(STATIC_DIR / "practice.html")
 
 
+@app.get("/board", include_in_schema=False)
+async def board_page():
+    return FileResponse(STATIC_DIR / "board.html")
+
+
 app.add_middleware(ConcurrencyLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware, static_dir=STATIC_DIR)
 app.add_middleware(RequestContextMiddleware, access_log=settings.ACCESS_LOG)

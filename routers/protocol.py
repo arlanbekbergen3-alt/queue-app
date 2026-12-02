@@ -32,6 +32,10 @@ from schemas.protocol import (
 
 router = APIRouter(tags=["Protocol"])
 
+# A repeat of the same action (lost answer, second click) with the same key returns the
+# saved result instead of acting twice; the key is kept in the audit rows it produced.
+IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key", min_length=8, max_length=64)]
+
 
 @router.post("/assignments", response_model=AssignmentOut, status_code=status.HTTP_201_CREATED)
 async def create_assignment(
@@ -256,8 +260,9 @@ async def complete_submission(
     teacher: CurrentTeacher,
     service: ProtocolServiceDep,
     data: GradesIn | None = None,
+    idempotency_key: IdempotencyKey = None,
 ):
-    return await service.complete(teacher.id, submission_id, data)
+    return await service.complete(teacher.id, submission_id, data, idempotency_key)
 
 
 @router.post("/submissions/{submission_id}/correct", response_model=SubmissionOut)
@@ -266,18 +271,20 @@ async def correct_submission(
     data: CorrectionIn,
     teacher: CurrentTeacher,
     service: ProtocolServiceDep,
-    idempotency_key: Annotated[
-        str | None, Header(alias="Idempotency-Key", min_length=8, max_length=64)
-    ] = None,
+    idempotency_key: IdempotencyKey = None,
 ):
     return await service.correct(teacher.id, submission_id, data, idempotency_key)
 
 
 @router.post("/submissions/{submission_id}/bonus/remove", response_model=SubmissionOut)
 async def remove_bonus(
-    submission_id: str, data: BonusRemoveIn, teacher: CurrentTeacher, service: ProtocolServiceDep
+    submission_id: str,
+    data: BonusRemoveIn,
+    teacher: CurrentTeacher,
+    service: ProtocolServiceDep,
+    idempotency_key: IdempotencyKey = None,
 ):
-    return await service.remove_bonus(teacher.id, submission_id, data)
+    return await service.remove_bonus(teacher.id, submission_id, data, idempotency_key)
 
 
 @router.get("/submissions/{submission_id}/audit", response_model=list[AuditOut])

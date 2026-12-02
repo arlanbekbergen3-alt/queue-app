@@ -129,3 +129,64 @@ async def test_a_malformed_key_is_rejected_and_the_endpoint_still_needs_the_owne
     assert short.status_code == 422
     assert foreign.status_code in (403, 404)
     assert await correct_entries(client, ctx, sub) == []
+
+
+async def complete_entries(client, ctx, sub):
+    audit = (
+        await client.get(f"{API}/submissions/{sub['id']}/audit", headers=ctx["headers"])
+    ).json()
+    return [a for a in audit if a["action"] == "complete"]
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_complete_with_the_same_key_returns_the_saved_result(client, setup):
+    ctx = await setup("idem_complete")
+    sub = await call_next(client, ctx)
+    url = f"{API}/submissions/{sub['id']}/complete"
+    headers = {**ctx["headers"], "Idempotency-Key": "complete-key-0001"}
+
+    first = await client.post(url, headers=headers, json=full_scores(ctx, 2))
+    again = await client.post(url, headers=headers, json=full_scores(ctx, 3))
+
+    assert first.status_code == 200 and again.status_code == 200
+    assert again.json()["total_points"] == first.json()["total_points"] == 4
+    # two criteria and the comment, written once
+    assert len(await complete_entries(client, ctx, sub)) == 3
+
+
+@pytest.mark.asyncio
+async def test_parallel_completes_with_one_key_complete_once(client, setup):
+    ctx = await setup("idem_complete_par")
+    sub = await call_next(client, ctx)
+    url = f"{API}/submissions/{sub['id']}/complete"
+    headers = {**ctx["headers"], "Idempotency-Key": "complete-key-0002"}
+
+    responses = await asyncio.gather(
+        *(client.post(url, headers=headers, json=full_scores(ctx, 2)) for _ in range(8))
+    )
+
+    assert {r.status_code for r in responses} == {200}
+    assert len(await complete_entries(client, ctx, sub)) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_second_complete_without_the_key_is_still_refused(client, setup):
+    ctx = await setup("idem_complete_new")
+    sub = await call_next(client, ctx)
+    url = f"{API}/submissions/{sub['id']}/complete"
+
+    first = await client.post(
+        url,
+        headers={**ctx["headers"], "Idempotency-Key": "complete-key-0003"},
+        json=full_scores(ctx, 2),
+    )
+    other = await client.post(
+        url,
+        headers={**ctx["headers"], "Idempotency-Key": "complete-key-0004"},
+        json=full_scores(ctx, 2),
+    )
+    bare = await client.post(url, headers=ctx["headers"], json=full_scores(ctx, 2))
+
+    assert first.status_code == 200
+    assert (other.status_code, other.json()["code"]) == (409, "already_completed")
+    assert (bare.status_code, bare.json()["code"]) == (409, "already_completed")

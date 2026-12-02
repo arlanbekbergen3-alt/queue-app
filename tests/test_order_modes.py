@@ -665,6 +665,27 @@ async def test_teacher_removes_a_bonus_with_a_reason_and_it_is_logged(
 
 
 @pytest.mark.asyncio
+async def test_a_repeated_bonus_removal_with_the_same_key_is_answered_not_refused(
+    client, room, enter
+):
+    headers, code, criterion, assignment = await completed_session(
+        client, room, enter, "om_unbonus_key", ready_priority=True, ready_bonus_points=2
+    )
+    await enter(code, "Готовый", ready_now=True)
+    current, _ = await serve(client, headers, code, criterion)
+    url = f"{API}/submissions/{current['id']}/bonus/remove"
+    keyed = {**headers, "Idempotency-Key": "bonus-key-0001"}
+
+    first = await client.post(url, headers=keyed, json={"reason": "Списал ответ"})
+    again = await client.post(url, headers=keyed, json={"reason": "Списал ответ"})
+
+    assert first.status_code == 200 and again.status_code == 200
+    assert again.json()["bonus_points"] == 0
+    audit = (await client.get(f"{API}/submissions/{current['id']}/audit", headers=headers)).json()
+    assert len([a for a in audit if a["action"] == "bonus_remove"]) == 1
+
+
+@pytest.mark.asyncio
 async def test_ready_students_get_one_question_fewer_but_never_zero(client, room, enter):
     headers, code, criterion, assignment = await completed_session(
         client, room, enter, "om_skipq", ready_priority=True, ready_skip_questions=1

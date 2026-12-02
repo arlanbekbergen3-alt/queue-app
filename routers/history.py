@@ -16,7 +16,7 @@ from services.history import HistoryService
 router = APIRouter(tags=["History"])
 
 
-def get_history_service(db: DbSession) -> HistoryService:
+async def get_history_service(db: DbSession) -> HistoryService:
     return HistoryService(db)
 
 

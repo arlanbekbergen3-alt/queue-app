@@ -18,7 +18,7 @@ from services.spaces import SpaceService
 router = APIRouter(prefix="/spaces", tags=["Spaces"])
 
 
-def get_space_service(db: DbSession) -> SpaceService:
+async def get_space_service(db: DbSession) -> SpaceService:
     return SpaceService(db)
 
 

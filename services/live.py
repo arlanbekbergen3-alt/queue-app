@@ -45,6 +45,13 @@ class Snapshot:
     called: EntryInfo | None = None
     join_open: bool = True
     flags: QueueFlags = field(default_factory=QueueFlags)
+    # Index for student_view: each subscribed student looks up its own entry on every
+    # refresh, so a linear scan made one refresh O(students²).
+    by_id: dict[str, EntryInfo] = field(default_factory=dict, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if not self.by_id and self.entries:
+            object.__setattr__(self, "by_id", {e.id: e for e in self.entries})
 
     @classmethod
     def build(
@@ -90,7 +97,7 @@ class Snapshot:
         )
 
     def student_view(self, entry_id: str) -> MyEntryOut | None:
-        entry = next((e for e in self.entries if e.id == entry_id), None)
+        entry = self.by_id.get(entry_id)
         if entry is None:
             return None
         position = self.position.get(entry_id)

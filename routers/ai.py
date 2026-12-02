@@ -9,7 +9,7 @@ from services.ai_drafts import ApproveIn, ApproveOut, DraftRequest, DraftService
 router = APIRouter(tags=["AI"])
 
 
-def get_draft_service(db: DbSession) -> DraftService:
+async def get_draft_service(db: DbSession) -> DraftService:
     return DraftService(db)
 
 

@@ -9,7 +9,7 @@ from services.budget import BudgetService
 router = APIRouter(prefix="/sessions", tags=["Budget"])
 
 
-def get_budget_service(db: DbSession) -> BudgetService:
+async def get_budget_service(db: DbSession) -> BudgetService:
     return BudgetService(db)
 
 

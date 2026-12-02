@@ -36,7 +36,7 @@ async def get_current_teacher(
     return user
 
 
-def get_entry_token(
+async def get_entry_token(
     x_entry_token: Annotated[str | None, Header(min_length=16, max_length=128)] = None,
 ) -> str:
     if x_entry_token is None:
@@ -48,19 +48,19 @@ CurrentTeacher = Annotated[UserORM, Depends(get_current_teacher)]
 EntryToken = Annotated[str, Depends(get_entry_token)]
 
 
-def get_auth_service(db: DbSession) -> AuthService:
+async def get_auth_service(db: DbSession) -> AuthService:
     return AuthService(db)
 
 
-def get_roster_service(db: DbSession) -> RosterService:
+async def get_roster_service(db: DbSession) -> RosterService:
     return RosterService(db)
 
 
-def get_queue_service(db: DbSession) -> QueueService:
+async def get_queue_service(db: DbSession) -> QueueService:
     return QueueService(db)
 
 
-def get_protocol_service(db: DbSession) -> ProtocolService:
+async def get_protocol_service(db: DbSession) -> ProtocolService:
     return ProtocolService(db)
 
 

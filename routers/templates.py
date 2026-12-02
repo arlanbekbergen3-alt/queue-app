@@ -9,7 +9,7 @@ from services.assignment_copy import AssignmentCopyService
 router = APIRouter(tags=["Templates"])
 
 
-def get_copy_service(db: DbSession) -> AssignmentCopyService:
+async def get_copy_service(db: DbSession) -> AssignmentCopyService:
     return AssignmentCopyService(db)
 
 

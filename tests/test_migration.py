@@ -11,10 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import RUN_SUFFIX, TEST_DATABASE_URL
 
 ROOT = Path(__file__).resolve().parent.parent
-MIGRATION_DB = "queue_migration_test"
+MIGRATION_DB = f"queue_migration_test_{RUN_SUFFIX}"
 URL = TEST_DATABASE_URL.set(database=MIGRATION_DB)
 
 

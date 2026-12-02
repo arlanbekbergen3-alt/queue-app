@@ -17,11 +17,11 @@ from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
 from core.config import settings  # noqa: E402
-from tests.conftest import TEST_DATABASE_URL  # noqa: E402
+from tests.conftest import RUN_SUFFIX, TEST_DATABASE_URL  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOTS = ROOT / "docs" / "screenshots"
-E2E_DB = "queue_e2e"
+E2E_DB = f"queue_e2e_{RUN_SUFFIX}"
 E2E_URL = TEST_DATABASE_URL.set(database=E2E_DB)
 
 

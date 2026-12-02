@@ -1,3 +1,6 @@
+import os
+import re
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -21,7 +24,13 @@ from services.live import gateway
 API = "/api/v1"
 
 APP_DATABASE_URL = make_url(settings.DATABASE_URL)
-TEST_DATABASE_URL = APP_DATABASE_URL.set(database="queue_test")
+# Every pytest process gets its own databases, so two runs at once (say unit tests and
+# e2e) no longer drop each other's tables. TEST_DB_SUFFIX pins the name if needed.
+RUN_SUFFIX = re.sub(r"[^a-z0-9_]", "", os.environ.get("TEST_DB_SUFFIX", "").lower()) or str(
+    os.getpid()
+)
+TEST_DB_PREFIXES = ("queue_test_", "queue_e2e_", "queue_migration_test_")
+TEST_DATABASE_URL = APP_DATABASE_URL.set(database=f"queue_test_{RUN_SUFFIX}")
 
 assert TEST_DATABASE_URL.database != APP_DATABASE_URL.database
 
@@ -47,27 +56,50 @@ gateway.session_factory = TestingSessionLocal
 ai_runtime.session_factory = TestingSessionLocal
 
 
-async def create_test_database_if_missing():
-    admin_engine = create_async_engine(
+def admin_engine():
+    return create_async_engine(
         TEST_DATABASE_URL.set(database="postgres"),
         isolation_level="AUTOCOMMIT",
         poolclass=NullPool,
     )
-    async with admin_engine.connect() as conn:
-        exists = await conn.scalar(
-            text("SELECT 1 FROM pg_database WHERE datname = :name"),
-            {"name": TEST_DATABASE_URL.database},
+
+
+async def drop_abandoned_test_databases(conn) -> None:
+    # Left by runs that were killed. A plain DROP (no FORCE) fails on a database that
+    # another live run is connected to, so only abandoned ones go.
+    names = (await conn.execute(text("SELECT datname FROM pg_database"))).scalars()
+    for name in names:
+        if name.startswith(TEST_DB_PREFIXES) and not name.endswith("_" + RUN_SUFFIX):
+            try:
+                await conn.execute(text(f'DROP DATABASE "{name}"'))
+            except Exception:
+                pass
+
+
+async def create_test_database():
+    admin = admin_engine()
+    async with admin.connect() as conn:
+        await drop_abandoned_test_databases(conn)
+        await conn.execute(
+            text(f'DROP DATABASE IF EXISTS "{TEST_DATABASE_URL.database}" WITH (FORCE)')
         )
-        if not exists:
-            await conn.execute(text(f'CREATE DATABASE "{TEST_DATABASE_URL.database}"'))
-    await admin_engine.dispose()
+        await conn.execute(text(f'CREATE DATABASE "{TEST_DATABASE_URL.database}"'))
+    await admin.dispose()
+
+
+async def drop_test_database():
+    admin = admin_engine()
+    async with admin.connect() as conn:
+        await conn.execute(
+            text(f'DROP DATABASE IF EXISTS "{TEST_DATABASE_URL.database}" WITH (FORCE)')
+        )
+    await admin.dispose()
 
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
 async def prepare_database():
-    await create_test_database_if_missing()
+    await create_test_database()
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
         await conn.execute(
@@ -77,9 +109,8 @@ async def prepare_database():
             text("INSERT INTO alembic_version VALUES (:rev)"), {"rev": expected_revision()}
         )
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
+    await drop_test_database()
 
 
 @pytest.fixture(autouse=True)

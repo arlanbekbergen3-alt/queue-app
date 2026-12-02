@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import text, update
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from core.config import Settings, settings
 from core.events import add_listener
@@ -118,6 +118,30 @@ async def test_database_connection_errors_become_503_with_retry_after(client, mo
     assert response.json()["code"] == "database_unavailable"
     assert int(response.headers["Retry-After"]) >= 1
     assert "connection refused" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_a_connection_lost_mid_request_is_503_and_other_driver_errors_stay_500(
+    client, monkeypatch
+):
+    async def lost(self, code):
+        raise DBAPIError(
+            "SELECT 1", {}, Exception("connection was closed"), connection_invalidated=True
+        )
+
+    monkeypatch.setattr(QueueService, "public_info", lost)
+    response = await client.get(f"{API}/ABCDEF")
+    assert response.status_code == 503
+    assert response.json()["code"] == "database_unavailable"
+    assert int(response.headers["Retry-After"]) >= 1
+
+    async def broken(self, code):
+        raise DBAPIError("SELECT 1", {}, Exception("syntax error"))
+
+    monkeypatch.setattr(QueueService, "public_info", broken)
+    response = await client.get(f"{API}/ABCDEF")
+    assert response.status_code == 500
+    assert response.json()["code"] == "internal_error"
 
 
 def test_json_log_lines_carry_the_request_id():

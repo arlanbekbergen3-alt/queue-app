@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -176,6 +176,17 @@ async def database_unavailable_handler(request: Request, exc: Exception):
         "database_unavailable",
         {"Retry-After": str(OVERLOAD_RETRY_AFTER_SECONDS)},
     )
+
+
+@app.exception_handler(DBAPIError)
+async def lost_connection_handler(request: Request, exc: DBAPIError):
+    # asyncpg reports a connection closed under the request (PostgreSQL restarted, or a
+    # stale pooled connection when DB_POOL_PRE_PING is off) as a plain DBAPIError, not an
+    # InterfaceError. SQLAlchemy marks it connection_invalidated and drops the pool, so
+    # it is the same "retry shortly" case. Any other driver error stays a 500.
+    if exc.connection_invalidated:
+        return await database_unavailable_handler(request, exc)
+    raise exc
 
 
 @app.get("/health", tags=["Ops"])

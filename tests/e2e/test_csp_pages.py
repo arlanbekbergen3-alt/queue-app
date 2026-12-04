@@ -5,7 +5,7 @@ from tests.e2e.test_protocol_pages import login_as
 
 pytestmark = pytest.mark.e2e
 
-PAGES = ("/", "/teacher", "/protocol", "/students", "/spaces", "/practice", "/board")
+PAGES = ("/", "/teacher", "/protocol", "/students", "/spaces", "/practice", "/board", "/summary")
 
 
 @pytest.mark.parametrize("path", PAGES)

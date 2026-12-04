@@ -35,6 +35,7 @@ from schemas.queue import (
     SessionCreate,
     SessionPublic,
     SessionSettingsIn,
+    SummaryOut,
     TeacherEntryOut,
     TeacherQueueOut,
 )
@@ -67,6 +68,7 @@ from services.serving import (  # noqa: F401
     average_before,
     mark_entry_done,
 )
+from services.summary import session_summary
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_LENGTH = 6
@@ -885,6 +887,9 @@ class QueueService:
                 for e in events
             ],
         )
+
+    async def summary(self, code: str, teacher_id: str) -> SummaryOut:
+        return await session_summary(self.db, await self._owned(code, teacher_id))
 
     async def session_events(self, code: str, teacher_id: str) -> list[SessionEventORM]:
         session = await self._owned(code, teacher_id)

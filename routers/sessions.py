@@ -18,6 +18,7 @@ from schemas.queue import (
     SessionOut,
     SessionPublic,
     SessionSettingsIn,
+    SummaryOut,
     TeacherEntryOut,
     TeacherQueueOut,
     UndoIn,
@@ -42,6 +43,11 @@ async def list_sessions(teacher: CurrentTeacher, service: QueueServiceDep):
 @router.get("/{code}", response_model=SessionPublic)
 async def session_info(code: str, service: QueueServiceDep):
     return await service.public_info(code)
+
+
+@router.get("/{code}/summary", response_model=SummaryOut)
+async def summary(code: str, teacher: CurrentTeacher, service: QueueServiceDep):
+    return await service.summary(code, teacher.id)
 
 
 @router.get("/{code}/lottery", response_model=LotteryProofOut)

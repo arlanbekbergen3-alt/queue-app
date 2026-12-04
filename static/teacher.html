@@ -239,6 +239,7 @@
           <div class="actions" style="margin-top:8px">
             <button class="ghost" id="projector-btn">Показать для проектора</button>
             <button class="ghost" id="board-btn" title="Отдельное окно с номерами: кто сдаёт и кто следующий. Перетащите его на проектор">Табло очереди</button>
+            <button class="ghost" id="summary-btn" title="Кто сдал, сколько это заняло и кому прийти ещё раз. Можно распечатать">Итоги занятия</button>
             <button class="ghost" id="help-btn" title="Горячие клавиши: N вызвать следующего, Enter завершить сдачу" aria-label="Горячие клавиши">? Клавиши</button>
           </div>
         </div>
@@ -842,6 +843,11 @@ function openBoard() {
   if (!current) return;
   // Same-origin window.open copies sessionStorage, so the board gets the teacher token.
   window.open("/board?code=" + encodeURIComponent(current), "queue-board-" + current);
+}
+
+function openSummary() {
+  if (!current) return;
+  window.open("/summary?code=" + encodeURIComponent(current), "queue-summary-" + current);
 }
 
 function closeProjector() {
@@ -1458,6 +1464,7 @@ $("copy-link").addEventListener("click", copyLink);
 $("live-names").addEventListener("change", saveNames);
 $("projector-btn").addEventListener("click", openProjector);
 $("board-btn").addEventListener("click", openBoard);
+$("summary-btn").addEventListener("click", openSummary);
 $("projector").addEventListener("click", closeProjector);
 $("help-btn").addEventListener("click", () => $("help-overlay").classList.remove("hidden"));
 $("help-close").addEventListener("click", () => $("help-overlay").classList.add("hidden"));

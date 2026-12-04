@@ -49,6 +49,50 @@ class SessionCreate(BaseModel):
         return value
 
 
+class SummaryTimesOut(BaseModel):
+    count: int = 0
+    mean: int | None = None
+    median: int | None = None
+    max: int | None = None
+
+
+class SummaryPersonOut(BaseModel):
+    ticket: int
+    name: str
+    status: str
+
+
+class SummaryGradesOut(BaseModel):
+    completed: int
+    mean_points: float | None
+    max_points: int | None
+
+
+class SummaryOut(BaseModel):
+    code: str
+    title: str
+    group: str | None
+    status: str
+    created_at: datetime
+    closed_at: datetime | None
+    first_call_at: datetime | None
+    last_finish_at: datetime | None
+    joined: int
+    entries: int
+    done: int
+    skipped: int
+    left: int
+    waiting: int
+    not_ready_marks: int
+    undo_count: int
+    answer_seconds: SummaryTimesOut
+    wait_seconds: SummaryTimesOut
+    per_hour: float | None
+    deadline_at: datetime | None
+    unserved: list[SummaryPersonOut]
+    grades: SummaryGradesOut | None
+
+
 class UndoIn(BaseModel):
     action: Literal["call", "done", "skip"]
 

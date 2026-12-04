@@ -302,6 +302,11 @@ async def board_page():
     return FileResponse(STATIC_DIR / "board.html")
 
 
+@app.get("/summary", include_in_schema=False)
+async def summary_page():
+    return FileResponse(STATIC_DIR / "summary.html")
+
+
 app.add_middleware(ConcurrencyLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware, static_dir=STATIC_DIR)
 app.add_middleware(RequestContextMiddleware, access_log=settings.ACCESS_LOG)

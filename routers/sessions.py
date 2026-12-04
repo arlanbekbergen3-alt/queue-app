@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, Request, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from core.dependencies import CurrentTeacher, EntryToken, QueueServiceDep
 from core.ratelimit import client_ip, limit_join, limit_token
@@ -41,8 +43,12 @@ async def session_info(code: str, service: QueueServiceDep):
 
 
 @router.get("/{code}/roster", response_model=PublicRosterOut)
-async def session_roster(code: str, service: QueueServiceDep):
-    return await service.public_roster(code)
+async def session_roster(
+    code: str,
+    service: QueueServiceDep,
+    q: Annotated[str, Query(max_length=120)] = "",
+):
+    return await service.public_roster(code, q)
 
 
 @router.post("/{code}/join", response_model=MyEntryOut, dependencies=[Depends(limit_join)])

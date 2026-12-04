@@ -292,6 +292,8 @@ def test_roster_levels_and_reopen_fit_a_phone_screen(
     context = browser.new_context(base_url=live_server, viewport=PHONE)
     student = context.new_page()
     student.goto(f"/?code={session['code']}")
+    expect(student.locator("#roster-box")).to_be_visible(timeout=SLOW)
+    student.fill("#name", names.split()[0][:3])
     expect(student.locator("#roster-list button").first).to_be_visible(timeout=SLOW)
     assert_fits(student)
     student.locator("#roster-list button").first.click()

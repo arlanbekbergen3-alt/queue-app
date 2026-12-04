@@ -25,3 +25,4 @@ class RosterOut(BaseModel):
 class PublicRosterOut(BaseModel):
     names: list[str]
     only: bool
+    free: int = 0

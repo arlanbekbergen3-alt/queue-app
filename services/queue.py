@@ -672,10 +672,10 @@ class QueueService:
             notify_changed(session.code)
         return await self._view(entry.id)
 
-    async def public_roster(self, code: str) -> PublicRosterOut:
+    async def public_roster(self, code: str, query: str = "") -> PublicRosterOut:
         session = await self._get_session(code)
         return await RosterService(self.db).public(
-            session.id, session.teacher_id, session.group_name, session.roster_only
+            session.id, session.teacher_id, session.group_name, session.roster_only, query
         )
 
     async def _require_roster(self, teacher_id: str, group: str | None) -> None:

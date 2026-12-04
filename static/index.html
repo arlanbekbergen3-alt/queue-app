@@ -304,7 +304,13 @@ function offerQuickJoin() {
   quick.classList.toggle("hidden", !offered);
   if (offered) quick.textContent = "Войти как " + name;
 }
+let rosterCode = "";
+let rosterTimer = 0;
+let rosterAsked = "";
 function hideRoster() {
+  rosterCode = "";
+  rosterAsked = "";
+  clearTimeout(rosterTimer);
   $("roster-box").classList.add("hidden");
   $("roster-list").replaceChildren();
   $("name").readOnly = false;
@@ -313,7 +319,7 @@ function hideRoster() {
 async function showRoster(code, only) {
   const roster = await request("/" + encodeURIComponent(code) + "/roster");
   if (previewCode !== code) return;
-  if (!roster.names.length) {
+  if (!roster.free) {
     if (!only) return;
     $("roster-hint").textContent = "Все из списка группы уже записались. Если вас нет в очереди, подойдите к преподавателю";
     $("name").readOnly = true;
@@ -322,22 +328,46 @@ async function showRoster(code, only) {
     $("roster-box").classList.remove("hidden");
     return;
   }
+  rosterCode = code;
+  $("roster-hint").textContent = only
+    ? "Начните вводить фамилию и выберите себя в списке группы"
+    : "Начните вводить фамилию: подскажем, как вы записаны в списке группы";
+  $("roster-box").classList.remove("hidden");
+  searchRoster();
+}
+// The page never gets the whole list (KNOWN_ISSUES, item 34): only up to 5 free names that
+// match at least two typed letters.
+async function searchRoster() {
+  const code = rosterCode;
+  const typed = $("name").value.trim();
+  if (!code || typed === rosterAsked) return;
+  rosterAsked = typed;
   const list = $("roster-list");
+  if (typed.length < 2) { list.replaceChildren(); return; }
+  let roster;
+  try {
+    roster = await request("/" + encodeURIComponent(code) + "/roster?q=" + encodeURIComponent(typed));
+  } catch { rosterAsked = ""; return; }
+  if (rosterCode !== code || $("name").value.trim() !== typed) return;
   list.replaceChildren();
   for (const name of roster.names) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = name;
+    button.classList.toggle("on", name === typed);
     button.addEventListener("click", () => {
       $("name").value = name;
+      rosterAsked = name;
       for (const other of list.children) other.classList.toggle("on", other === button);
+      offerQuickJoin();
     });
     list.append(button);
   }
-  $("roster-hint").textContent = only ? "Выберите себя в списке группы" : "Выберите себя в списке или введите имя";
-  $("name").readOnly = only;
-  if (only) { $("name").value = ""; $("name").placeholder = "Выберите себя в списке"; }
-  $("roster-box").classList.remove("hidden");
+}
+function queueRosterSearch() {
+  if (!rosterCode) return;
+  clearTimeout(rosterTimer);
+  rosterTimer = setTimeout(searchRoster, 250);
 }
 let previewCode = "";
 async function previewSession() {
@@ -809,6 +839,7 @@ $("readynow-btn").addEventListener("click", setPriority);
 $("code").addEventListener("input", previewSession);
 $("code").addEventListener("input", offerQuickJoin);
 $("name").addEventListener("input", offerQuickJoin);
+$("name").addEventListener("input", queueRosterSearch);
 $("quick-join").addEventListener("click", join);
 $("again-btn").addEventListener("click", resetToJoin);
 document.addEventListener("visibilitychange", () => {

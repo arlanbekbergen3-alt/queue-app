@@ -11,6 +11,9 @@ from models.roster import RosterEntryORM
 from schemas.roster import PublicRosterOut, RosterGroupOut, RosterOut, RosterSkippedOut
 from services.identity import group_key, name_key
 
+SEARCH_MIN_CHARS = 2
+SEARCH_LIMIT = 5
+
 _PREFIX = re.compile(r"^\s*(?:\(?\d{1,4}[.)\]:]|\(\d{1,4}\)|\d{1,4}\s*[-–—]|[-–—•·*▪►>+])(?:\s+|$)")
 
 
@@ -54,6 +57,13 @@ def parse_names(text: str, limit: int) -> tuple[list[str], list[RosterSkippedOut
             seen.add(name_key(name))
             names.append(name)
     return names, skipped
+
+
+def matches(name: str, typed: str) -> bool:
+    """Typed text is the start of the whole name or of any of its words."""
+    return name_key(name).startswith(typed) or any(
+        name_key(word).startswith(typed) for word in name.split()
+    )
 
 
 class RosterService:
@@ -158,8 +168,13 @@ class RosterService:
         return found.scalar_one_or_none() is not None
 
     async def public(
-        self, session_id: str, teacher_id: str, group: str | None, only: bool
+        self, session_id: str, teacher_id: str, group: str | None, only: bool, query: str = ""
     ) -> PublicRosterOut:
+        """Free names of the list that match what the student typed.
+
+        The whole list is never sent: without at least SEARCH_MIN_CHARS letters the answer
+        holds only how many names are still free, and a search returns at most SEARCH_LIMIT.
+        """
         names = await self.names(teacher_id, group) if group else []
         if not names:
             return PublicRosterOut(names=[], only=only)
@@ -169,4 +184,9 @@ class RosterService:
             )
         )
         gone = {name_key(n) for n in taken.scalars()}
-        return PublicRosterOut(names=[n for n in names if name_key(n) not in gone], only=only)
+        free = [n for n in names if name_key(n) not in gone]
+        typed = name_key(query)
+        if len(typed) < SEARCH_MIN_CHARS:
+            return PublicRosterOut(names=[], only=only, free=len(free))
+        found = [n for n in free if matches(n, typed)][:SEARCH_LIMIT]
+        return PublicRosterOut(names=found, only=only, free=len(free))

@@ -332,7 +332,7 @@ async function request(path, options = {}) {
   if (options.body) headers["Content-Type"] = "application/json";
   let response;
   try {
-    response = await fetch(API + path, { ...options, headers });
+    response = await fetchRetrying(API + path, { ...options, headers });
   } catch {
     throw new Error("Нет связи с сервером. Проверьте подключение и повторите");
   }
@@ -343,7 +343,7 @@ async function request(path, options = {}) {
       ? describeValidation(body.errors) : "";
     const known = MESSAGES[body?.code];
     const missing = body?.code === "grades_incomplete" ? String(body.detail).split(": ")[1] : "";
-    const error = new Error(detailed || (known && missing ? known + ": " + missing : known) || "Ошибка " + response.status);
+    const error = new Error((detailed || (known && missing ? known + ": " + missing : known) || "Ошибка " + response.status) + retryHint(response));
     error.code = body?.code;
     error.status = response.status;
     throw error;
@@ -872,7 +872,7 @@ async function renderCurrent(submission) {
       }) }, "Сохранить черновик"),
       el("button", { class: "ok", onclick: () => run(async () => {
         const g = form.collect();
-        await request("/submissions/" + submission.id + "/complete", { method: "POST", body: JSON.stringify({ scores: g.scores, comment: g.comment }) });
+        await request("/submissions/" + submission.id + "/complete", { method: "POST", headers: { "Idempotency-Key": completeKey(submission.id) }, body: JSON.stringify({ scores: g.scores, comment: g.comment }) });
         await refreshSubmissions();
       }) }, "Завершить сдачу")),
     err);
@@ -908,12 +908,6 @@ async function refreshSubmissions() {
 
 const editors = new Map();
 const opening = new Set();
-
-function requestKey() {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 async function correct(submission, row, trigger) {
   const existing = editors.get(submission.id);
@@ -959,7 +953,7 @@ async function removeBonus(submission) {
   const reason = (prompt("Причина снятия бонуса за раннюю сдачу") || "").trim();
   if (!reason) return;
   try {
-    await request("/submissions/" + submission.id + "/bonus/remove", { method: "POST", body: JSON.stringify({ reason }) });
+    await request("/submissions/" + submission.id + "/bonus/remove", { method: "POST", headers: { "Idempotency-Key": requestKey() }, body: JSON.stringify({ reason }) });
     await refreshSubmissions();
   } catch (e) { show("p-note", e.message, false); }
 }
@@ -1198,7 +1192,7 @@ async function loadAnalytics(path) {
 $("export-grades").addEventListener("click", () => guarded("export-err", async () => {
   let response;
   try {
-    response = await fetch(API + "/sessions/" + sessionCode + "/grades.csv", { headers: { Authorization: "Bearer " + token } });
+    response = await fetchRetrying(API + "/sessions/" + sessionCode + "/grades.csv", { headers: { Authorization: "Bearer " + token } });
   } catch {
     throw new Error("Нет связи с сервером. Проверьте подключение и повторите");
   }

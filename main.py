@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -34,15 +34,17 @@ from routers.history import router as history_router
 from routers.live import router as live_router
 from routers.practice import router as practice_router
 from routers.protocol import router as protocol_router
+from routers.push import router as push_router
 from routers.qr import router as qr_router
 from routers.roster import router as roster_router
 from routers.sessions import router as sessions_router
 from routers.spaces import router as spaces_router
 from routers.templates import router as templates_router
 from services.ai_drafts import runtime as ai_runtime
-from services.live import hub
+from services.live import hub, live_bus
 from services.maintenance import reaper_loop
 from services.practice import runtime as practice_runtime
+from services.push import dispatcher as push_dispatcher
 from services.retention import retention_loop
 
 setup_logging(settings.LOG_LEVEL, settings.LOG_FORMAT)
@@ -59,6 +61,10 @@ metrics.counter_source("http_rejected_overload_total", lambda: limit_stats.rejec
 metrics.counter_source("http_rejected_rate_limit_total", lambda: limiter.rejected)
 metrics.counter_source("sse_refreshes_total", lambda: hub.refreshes)
 metrics.counter_source("sse_rejected_total", lambda: hub.rejected)
+metrics.counter_source("live_bus_sent_total", lambda: live_bus.bus.sent if live_bus.bus else 0)
+metrics.counter_source(
+    "live_bus_received_total", lambda: live_bus.bus.received if live_bus.bus else 0
+)
 
 
 @asynccontextmanager
@@ -69,6 +75,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await ai_runtime.sweep_interrupted()
     except Exception:
         logger.warning("Could not mark interrupted draft jobs", exc_info=True)
+    live_bus.start()
     if settings.SESSION_AUTO_CLOSE_HOURS > 0:
         reaper = asyncio.create_task(
             reaper_loop(
@@ -98,6 +105,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 await reaper
         await ai_runtime.shutdown()
         await practice_runtime.shutdown()
+        await live_bus.stop()
+        await push_dispatcher.close()
         await hub.close()
         await engine.dispose()
 
@@ -124,6 +133,7 @@ app.include_router(history_router, prefix=API_V1_PREFIX)
 app.include_router(templates_router, prefix=API_V1_PREFIX)
 app.include_router(spaces_router, prefix=API_V1_PREFIX)
 app.include_router(roster_router, prefix=API_V1_PREFIX)
+app.include_router(push_router, prefix=API_V1_PREFIX)
 
 
 def _error(status: int, detail: str, code: str, headers: dict | None = None, **extra):
@@ -178,6 +188,17 @@ async def database_unavailable_handler(request: Request, exc: Exception):
     )
 
 
+@app.exception_handler(DBAPIError)
+async def lost_connection_handler(request: Request, exc: DBAPIError):
+    # asyncpg reports a connection closed under the request (PostgreSQL restarted, or a
+    # stale pooled connection when DB_POOL_PRE_PING is off) as a plain DBAPIError, not an
+    # InterfaceError. SQLAlchemy marks it connection_invalidated and drops the pool, so
+    # it is the same "retry shortly" case. Any other driver error stays a 500.
+    if exc.connection_invalidated:
+        return await database_unavailable_handler(request, exc)
+    raise exc
+
+
 @app.get("/health", tags=["Ops"])
 async def health():
     return {"status": "ok"}
@@ -219,6 +240,37 @@ async def ui_js():
     return FileResponse(STATIC_DIR / "ui.js", media_type="text/javascript")
 
 
+ICONS = {
+    "icon.svg": "image/svg+xml",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
+    "maskable-512.png": "image/png",
+    "apple-touch-icon.png": "image/png",
+}
+ICON_CACHE = {"Cache-Control": "public, max-age=86400"}
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def web_manifest():
+    return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker():
+    # no-cache: the browser checks for a new worker on every visit instead of up to a day later.
+    return FileResponse(
+        STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"}
+    )
+
+
+@app.get("/icons/{name}", include_in_schema=False)
+async def icon(name: str):
+    media_type = ICONS.get(name)
+    if media_type is None:
+        return _error(404, "Not found", "not_found")
+    return FileResponse(STATIC_DIR / "icons" / name, media_type=media_type, headers=ICON_CACHE)
+
+
 @app.get("/", include_in_schema=False)
 async def student_page():
     return FileResponse(STATIC_DIR / "index.html")
@@ -247,6 +299,16 @@ async def spaces_page():
 @app.get("/practice", include_in_schema=False)
 async def practice_page():
     return FileResponse(STATIC_DIR / "practice.html")
+
+
+@app.get("/board", include_in_schema=False)
+async def board_page():
+    return FileResponse(STATIC_DIR / "board.html")
+
+
+@app.get("/summary", include_in_schema=False)
+async def summary_page():
+    return FileResponse(STATIC_DIR / "summary.html")
 
 
 app.add_middleware(ConcurrencyLimitMiddleware)

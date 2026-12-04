@@ -61,7 +61,7 @@ def test_the_session_form_offers_the_list_only_for_a_group_that_has_one(
     assert sessions[0]["roster_only"] is True
 
 
-def test_a_student_picks_their_name_from_the_list_and_cannot_type_another(
+def test_a_student_finds_their_name_by_typing_and_cannot_join_under_another(
     browser, live_server, api, open_session, teacher_api
 ):
     teacher = open_session("Зачёт", group="ИС-22")
@@ -73,17 +73,24 @@ def test_a_student_picks_their_name_from_the_list_and_cannot_type_another(
     )
     ctx, anna = student(browser, live_server, teacher["code"])
     expect(anna.locator("#roster-box")).to_be_visible(timeout=SLOW)
-    expect(anna.locator("#roster-list button")).to_have_count(3)
-    expect(anna.locator("#name")).to_have_attribute("readonly", "")
+    expect(anna.locator("#roster-list button")).to_have_count(0)
+    anna.fill("#name", "Гость")
+    anna.click("#join-btn")
+    expect(anna.locator("#join-err")).to_contain_text("Вас нет в списке группы", timeout=SLOW)
 
+    anna.fill("#name", "петро")
+    expect(anna.locator("#roster-list button")).to_have_count(1, timeout=SLOW)
     anna.get_by_role("button", name="Петрова Анна").click()
     expect(anna.locator("#name")).to_have_value("Петрова Анна")
     anna.click("#join-btn")
     expect(anna.locator("#status-badge")).to_have_text("В очереди", timeout=SLOW)
 
     other, boris = student(browser, live_server, teacher["code"])
-    expect(boris.locator("#roster-list button")).to_have_count(2, timeout=SLOW)
-    expect(boris.locator("#roster-list")).not_to_contain_text("Петрова Анна")
+    expect(boris.locator("#roster-box")).to_be_visible(timeout=SLOW)
+    boris.fill("#name", "ив")
+    expect(boris.locator("#roster-list button")).to_have_count(1, timeout=SLOW)
+    boris.fill("#name", "петро")
+    expect(boris.locator("#roster-list button")).to_have_count(0, timeout=SLOW)
     ctx.close()
     other.close()
 
@@ -118,7 +125,10 @@ def test_without_the_restriction_the_list_helps_but_any_name_still_works(
     teacher = open_session("Зачёт", group="ИС-22")
     upload(api, teacher)
     ctx, vera = student(browser, live_server, teacher["code"])
-    expect(vera.locator("#roster-list button")).to_have_count(3, timeout=SLOW)
+    expect(vera.locator("#roster-box")).to_be_visible(timeout=SLOW)
+    vera.fill("#name", "Си")
+    expect(vera.locator("#roster-list button")).to_have_count(1, timeout=SLOW)
+    expect(vera.locator("#roster-list")).to_contain_text("Сидоров Пётр")
     expect(vera.locator("#name")).not_to_have_attribute("readonly", "")
 
     vera.fill("#name", "Гость Группы")

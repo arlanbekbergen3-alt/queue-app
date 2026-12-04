@@ -7,12 +7,14 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.config import settings
-from core.events import add_listener
+from core.events import add_listener, remove_listener
 from core.exceptions import OverloadedError
 from db.database import AsyncSessionLocal
 from models.entry import EntryStatus
 from repositories.queue import QueueRepository
 from schemas.queue import MyEntryOut, TeacherEntryOut, TeacherQueueOut
+from services import entry_index
+from services.live_bus import PostgresBus, asyncpg_dsn
 from services.queue import QueueFlags, build_student_view
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,14 @@ class Snapshot:
     called: EntryInfo | None = None
     join_open: bool = True
     flags: QueueFlags = field(default_factory=QueueFlags)
+    served_count: int = 0
+    # Index for student_view: each subscribed student looks up its own entry on every
+    # refresh, so a linear scan made one refresh O(students²).
+    by_id: dict[str, EntryInfo] = field(default_factory=dict, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if not self.by_id and self.entries:
+            object.__setattr__(self, "by_id", {e.id: e for e in self.entries})
 
     @classmethod
     def build(
@@ -57,6 +67,7 @@ class Snapshot:
         entries: list,
         join_open: bool = True,
         flags: QueueFlags | None = None,
+        served_count: int = 0,
     ) -> "Snapshot":
         infos = tuple(
             EntryInfo(
@@ -87,10 +98,11 @@ class Snapshot:
             flags=replace(flags, waiting_count=len(waiting))
             if flags
             else QueueFlags(join_open=join_open, waiting_count=len(waiting)),
+            served_count=served_count,
         )
 
     def student_view(self, entry_id: str) -> MyEntryOut | None:
-        entry = next((e for e in self.entries if e.id == entry_id), None)
+        entry = self.by_id.get(entry_id)
         if entry is None:
             return None
         position = self.position.get(entry_id)
@@ -107,6 +119,8 @@ class Snapshot:
             not_ready_count=entry.not_ready_count,
             ready_now=entry.ready_now,
             flags=self.flags,
+            called_at=self.called.called_at if self.called else None,
+            served_count=self.served_count,
         )
 
     def teacher_view(self) -> TeacherQueueOut:
@@ -159,6 +173,9 @@ class _SessionState:
     subscribers: set[Subscriber] = field(default_factory=set)
     snapshot: Snapshot | None = None
     dirty: bool = False
+    # publish() bumps version; a snapshot is current only if it was loaded after the last bump.
+    version: int = 0
+    snapshot_version: int = -1
     task: asyncio.Task | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -182,6 +199,13 @@ class Hub:
         state = self._states.get(code)
         return state.snapshot if state else None
 
+    def current_snapshot(self, code: str) -> Snapshot | None:
+        """The snapshot only if no change was published after it was loaded."""
+        state = self._states.get(code)
+        if state is None or state.snapshot_version != state.version:
+            return None
+        return state.snapshot
+
     def check_capacity(self, code: str) -> None:
         if self.count(code) >= self._max:
             self.rejected += 1
@@ -197,7 +221,9 @@ class Hub:
         try:
             async with state.lock:
                 if state.snapshot is None:
+                    version = state.version
                     state.snapshot = await self._loader(code)
+                    state.snapshot_version = version
         except BaseException:
             self.unsubscribe(code, subscriber)
             raise
@@ -218,13 +244,19 @@ class Hub:
         if state is None or not state.subscribers:
             return
         state.dirty = True
+        state.version += 1
         if state.task is None or state.task.done():
             state.task = asyncio.get_running_loop().create_task(self._refresh_loop(code, state))
+
+    def publish_all(self) -> None:
+        for code in list(self._states):
+            self.publish(code)
 
     async def _refresh_loop(self, code: str, state: _SessionState) -> None:
         while state.dirty:
             state.dirty = False
             delay = self._coalesce
+            version = state.version
             try:
                 snapshot = await self._loader(code)
             except Exception:
@@ -234,6 +266,7 @@ class Hub:
             else:
                 self.refreshes += 1
                 state.snapshot = snapshot
+                state.snapshot_version = version
                 for subscriber in list(state.subscribers):
                     subscriber.wake.set()
             await asyncio.sleep(delay)
@@ -317,6 +350,7 @@ class LiveGateway:
                 entries,
                 session.join_open,
                 QueueFlags.of(session),
+                await repo.count_served(session.id),
             )
 
     async def student_view_by_entry(self, entry_id: str) -> MyEntryOut | None:
@@ -336,6 +370,8 @@ class LiveGateway:
             not_ready=service_row.not_ready,
             not_ready_count=service_row.not_ready_count,
             ready_now=service_row.ready_now,
+            called_at=service_row.called_at,
+            served_count=service_row.served_count,
             flags=QueueFlags(
                 order_mode=service_row.order_mode,
                 lottery_done=service_row.lottery_at is not None,
@@ -387,3 +423,44 @@ def teacher_stream(code: str, heartbeat: float | None = None) -> AsyncIterator[s
 
 
 add_listener(hub.publish)
+
+
+def cached_student_view(code: str, token_hash: str) -> MyEntryOut | None:
+    """GET /me without a query: the entry is known and its session has a current snapshot.
+
+    Only sessions someone follows live (the teacher page, students on SSE) have a snapshot;
+    otherwise, or right after a change, the caller reads the database as before.
+    """
+    if not settings.ME_FROM_SNAPSHOT:
+        return None
+    entry_id = entry_index.lookup(code, token_hash)
+    if entry_id is None:
+        return None
+    snapshot = hub.current_snapshot(code)
+    if snapshot is None:
+        return None
+    return snapshot.student_view(entry_id)
+
+
+class LiveBusControl:
+    """Starts the PostgreSQL bus when LIVE_BUS=postgres (several processes)."""
+
+    def __init__(self) -> None:
+        self.bus: PostgresBus | None = None
+
+    def start(self) -> None:
+        if settings.LIVE_BUS != "postgres" or self.bus is not None:
+            return
+        self.bus = PostgresBus(asyncpg_dsn(settings.DATABASE_URL), hub.publish, hub.publish_all)
+        add_listener(self.bus.send)
+        self.bus.start()
+
+    async def stop(self) -> None:
+        if self.bus is None:
+            return
+        remove_listener(self.bus.send)
+        await self.bus.stop()
+        self.bus = None
+
+
+live_bus = LiveBusControl()

@@ -21,6 +21,14 @@ class Settings(BaseSettings):
     SESSION_AUTO_CLOSE_HOURS: float = Field(default=6.0, ge=0)
     SESSION_REAPER_INTERVAL_SECONDS: int = Field(default=60, ge=1)
     NOT_READY_MAX_PER_SESSION: int = Field(default=2, ge=0, le=10)
+    UNDO_WINDOW_SECONDS: int = Field(default=20, ge=5, le=120)
+    # Web Push (DECISIONS.md, item 56): off until both keys are set.
+    # Keys: python -m services.webpush. VAPID_SUBJECT is a contact for the push services.
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+    VAPID_SUBJECT: str = "mailto:admin@localhost"
+    PUSH_TTL_SECONDS: int = Field(default=600, ge=30, le=86400)
+    PUSH_MAX_PER_ENTRY: int = Field(default=3, ge=1, le=10)
     PRESENCE_IP_FAILURES: int = Field(default=5, ge=1)
     PRESENCE_SESSION_FAILURES: int = Field(default=30, ge=1)
     PRESENCE_FAILURE_WINDOW_SECONDS: int = Field(default=60, ge=1)
@@ -46,11 +54,16 @@ class Settings(BaseSettings):
     SSE_MAX_PER_SESSION: int = Field(default=400, ge=0)
     SSE_HEARTBEAT_SECONDS: float = Field(default=15.0, gt=0)
     SSE_COALESCE_SECONDS: float = Field(default=0.3, ge=0)
+    ME_FROM_SNAPSHOT: bool = True
+    # Several uvicorn processes: live updates then go through PostgreSQL LISTEN/NOTIFY.
+    WEB_WORKERS: int = Field(default=1, ge=1, le=16)
+    LIVE_BUS: Literal["memory", "postgres"] = "memory"
 
     DB_ECHO: bool = False
     DB_POOL_SIZE: int = Field(default=30, ge=1)
     DB_MAX_OVERFLOW: int = Field(default=0, ge=0)
     DB_POOL_TIMEOUT_SECONDS: int = Field(default=10, ge=1)
+    DB_POOL_PRE_PING: bool = True
 
     MAX_ASSIGNMENTS_PER_TEACHER: int = Field(default=50, ge=1)
     MAX_QUESTIONS_PER_ASSIGNMENT: int = Field(default=200, ge=1)
@@ -117,6 +130,20 @@ class Settings(BaseSettings):
     def limits_must_be_consistent(self) -> Self:
         if self.MAX_ENTRIES_PER_SESSION < self.MAX_QUEUE_SIZE:
             raise ValueError("MAX_ENTRIES_PER_SESSION must be >= MAX_QUEUE_SIZE")
+        if self.WEB_WORKERS > 1 and self.LIVE_BUS != "postgres":
+            raise ValueError(
+                "WEB_WORKERS > 1 needs LIVE_BUS=postgres, otherwise a change made in one "
+                "process never reaches live pages connected to another"
+            )
+        if bool(self.VAPID_PUBLIC_KEY) != bool(self.VAPID_PRIVATE_KEY):
+            raise ValueError("set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither")
+        if self.VAPID_PRIVATE_KEY and not self.VAPID_SUBJECT.startswith(("mailto:", "https://")):
+            raise ValueError("VAPID_SUBJECT must start with mailto: or https://")
+        if self.WEB_WORKERS > 1 and self.AI_ENABLED:
+            raise ValueError(
+                "WEB_WORKERS > 1 cannot be used with AI_ENABLED: AI jobs live in the memory "
+                "of one process, and a status request served by another would not find them"
+            )
         return self
 
 

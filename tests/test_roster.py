@@ -144,12 +144,42 @@ async def test_the_student_page_gets_only_names_not_yet_in_the_queue(client, tea
     session = await open_session(client, headers, roster_only=True)
     await join(session["code"], "Иванов Иван")
 
-    roster = (await client.get(f"{API}/sessions/{session['code']}/roster")).json()
+    url = f"{API}/sessions/{session['code']}/roster"
+    bare = (await client.get(url)).json()
+    taken = (await client.get(url, params={"q": "иван"})).json()
+    free = (await client.get(url, params={"q": "Петро"})).json()
     info = (await client.get(f"{API}/sessions/{session['code']}")).json()
 
-    assert roster["only"] is True
-    assert "Иванов Иван" not in roster["names"] and "Петрова Анна" in roster["names"]
+    assert bare == {"names": [], "only": True, "free": 3}
+    assert taken["names"] == []
+    assert free["names"] == ["Петрова Анна"]
     assert info["roster_only"] is True and info["roster_available"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_list_is_never_sent_whole_only_up_to_five_matches_of_two_letters(client, teacher):
+    headers = await teacher("ro_search")
+    many = "\n".join(f"Иванов{i:02d} Студент" for i in range(12))
+    many += "\nПетрова Анна\nАнна Ёлкина"
+    await load(client, headers, text=many)
+    session = await open_session(client, headers)
+    url = f"{API}/sessions/{session['code']}/roster"
+
+    one = (await client.get(url, params={"q": "и"})).json()
+    surname = (await client.get(url, params={"q": "Иван"})).json()
+    given = (await client.get(url, params={"q": "ан"})).json()
+    yo = (await client.get(url, params={"q": "елк"})).json()
+    whole = (await client.get(url, params={"q": "петрова ан"})).json()
+    middle = (await client.get(url, params={"q": "трова"})).json()
+    long = await client.get(url, params={"q": "я" * 121})
+
+    assert one == {"names": [], "only": False, "free": 14}
+    assert len(surname["names"]) == 5
+    assert set(given["names"]) == {"Петрова Анна", "Анна Ёлкина"}
+    assert yo["names"] == ["Анна Ёлкина"]
+    assert whole["names"] == ["Петрова Анна"]
+    assert middle["names"] == []
+    assert long.status_code == 422
 
 
 @pytest.mark.asyncio
@@ -160,7 +190,7 @@ async def test_a_session_without_a_list_shows_nothing_and_is_not_restricted(clie
     roster = (await client.get(f"{API}/sessions/{session['code']}/roster")).json()
     info = (await client.get(f"{API}/sessions/{session['code']}")).json()
 
-    assert roster == {"names": [], "only": False}
+    assert roster == {"names": [], "only": False, "free": 0}
     assert info["roster_available"] is False and info["roster_only"] is False
 
 

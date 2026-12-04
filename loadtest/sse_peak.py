@@ -9,10 +9,13 @@ import httpx
 BASE = os.environ.get("BASE_URL", "http://localhost:8000")
 INVITE = os.environ["TEACHER_INVITE_CODE"]
 STUDENTS = int(os.environ.get("STUDENTS", "300"))
+# Several groups at once (KNOWN_ISSUES.md, item 46): each session has its own teacher and
+# STUDENTS students; propagation is measured per session, from that teacher's action.
+SESSIONS = int(os.environ.get("SESSIONS", "1"))
 ARRIVAL = float(os.environ.get("ARRIVAL_SECONDS", "60"))
 DURATION = float(os.environ.get("DURATION_SECONDS", "240"))
 TEACHER_START = 15.0
-TEACHER_INTERVAL = 60.0
+TEACHER_INTERVAL = float(os.environ.get("TEACHER_INTERVAL_SECONDS", "60"))
 SAFETY_POLL = 60.0
 OUT = os.environ.get("OUT", "")
 SESSION_OPTIONS = json.loads(os.environ.get("SESSION_OPTIONS", "{}"))
@@ -24,7 +27,7 @@ timings: dict[str, list[float]] = {
 }
 errors: dict[str, int] = {}
 counters = {"events": 0, "heartbeats": 0, "stream_drops": 0, "stream_opened": 0, "requests": 0}
-action = {"sent": 0.0}
+action: dict[str, float] = {}
 
 
 def record_error(name: str, status: object) -> None:
@@ -93,8 +96,9 @@ async def student(
     def on_event(_name: str, data: dict) -> None:
         now = time.perf_counter()
         if data != last["payload"]:
-            if last["payload"] is not None and 0 <= now - action["sent"] <= 5:
-                timings["propagation"].append((now - action["sent"]) * 1000)
+            sent = action.get(code, 0.0)
+            if last["payload"] is not None and 0 <= now - sent <= 5:
+                timings["propagation"].append((now - sent) * 1000)
             last["payload"] = data
 
     async def safety_polls():
@@ -123,20 +127,21 @@ async def teacher(client, code: str, auth: dict, stop: asyncio.Event):
 
     def on_event(_name: str, data: dict) -> None:
         now = time.perf_counter()
-        if 0 <= now - action["sent"] <= 5:
-            timings["teacher_propagation"].append((now - action["sent"]) * 1000)
+        sent = action.get(code, 0.0)
+        if 0 <= now - sent <= 5:
+            timings["teacher_propagation"].append((now - sent) * 1000)
 
     watcher = asyncio.create_task(read_stream(client, f"{base}/queue/events", auth, on_event, stop))
-    await asyncio.sleep(TEACHER_START)
+    await asyncio.sleep(TEACHER_START + random.random() * 5)
     current = None
     try:
         while not stop.is_set():
             cycle = time.perf_counter()
             if current:
-                action["sent"] = time.perf_counter()
+                action[code] = time.perf_counter()
                 await timed(client, "done", "POST", f"{base}/entries/{current}/done", headers=auth)
                 current = None
-            action["sent"] = time.perf_counter()
+            action[code] = time.perf_counter()
             response = await timed(client, "next", "POST", f"{base}/next", headers=auth)
             if response is not None and response.status_code == 200:
                 current = response.json()["id"]
@@ -165,6 +170,7 @@ def summarize(elapsed: float) -> dict:
     }
     return {
         "elapsed_seconds": round(elapsed, 1),
+        "sessions": SESSIONS,
         "students": STUDENTS,
         "timings_ms": out,
         "errors": errors,
@@ -173,40 +179,46 @@ def summarize(elapsed: float) -> dict:
     }
 
 
+async def open_session(client: httpx.AsyncClient, run_id: str, index: int):
+    username, password = f"lt_{run_id}_{index}", "loadtest-password"
+    reg = await client.post(
+        f"{API}/auth/register",
+        json={"username": username, "password": password, "invite_code": INVITE},
+    )
+    assert reg.status_code == 201, reg.text
+    login = await client.post(
+        f"{API}/auth/login", json={"username": username, "password": password}
+    )
+    auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    session = await client.post(
+        f"{API}/sessions",
+        json={
+            "title": f"Load test SSE {index}",
+            **({"presence_check": "rotating_code", "presence_interval": 60} if PRESENCE else {}),
+            **SESSION_OPTIONS,
+        },
+        headers=auth,
+    )
+    return session.json()["code"], auth
+
+
 async def main() -> None:
-    limits = httpx.Limits(max_connections=STUDENTS + 50, max_keepalive_connections=100)
+    limits = httpx.Limits(
+        max_connections=SESSIONS * (STUDENTS + 5) + 50, max_keepalive_connections=200
+    )
     async with httpx.AsyncClient(limits=limits, timeout=30) as client:
         run_id = format(int(time.time()), "x")
-        username, password = f"lt_{run_id}", "loadtest-password"
-        reg = await client.post(
-            f"{API}/auth/register",
-            json={"username": username, "password": password, "invite_code": INVITE},
-        )
-        assert reg.status_code == 201, reg.text
-        login = await client.post(
-            f"{API}/auth/login", json={"username": username, "password": password}
-        )
-        auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
-        session = await client.post(
-            f"{API}/sessions",
-            json={
-                "title": "Load test SSE",
-                **(
-                    {"presence_check": "rotating_code", "presence_interval": 60} if PRESENCE else {}
-                ),
-                **SESSION_OPTIONS,
-            },
-            headers=auth,
-        )
-        code = session.json()["code"]
+        rooms = [await open_session(client, run_id, index) for index in range(SESSIONS)]
 
         stop = asyncio.Event()
         started = time.perf_counter()
-        tasks = [
-            asyncio.create_task(student(i, client, code, run_id, stop, auth))
-            for i in range(STUDENTS)
-        ]
-        tasks.append(asyncio.create_task(teacher(client, code, auth, stop)))
+        tasks = []
+        for index, (code, auth) in enumerate(rooms):
+            tasks += [
+                asyncio.create_task(student(i, client, code, f"{run_id}-{index}", stop, auth))
+                for i in range(STUDENTS)
+            ]
+            tasks.append(asyncio.create_task(teacher(client, code, auth, stop)))
         await asyncio.sleep(ARRIVAL + DURATION)
         stop.set()
         elapsed = time.perf_counter() - started

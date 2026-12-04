@@ -20,11 +20,14 @@ from core.exceptions import (
 )
 from core.security import hash_token
 from models.entry import EntryORM, EntryStatus
-from models.protocol import AssignmentORM, SessionEventORM
+from models.protocol import AssignmentORM, SessionEventORM, SubmissionStatus
 from models.queue_session import QueueSessionORM, SessionStatus
+from repositories.protocol import ProtocolRepository
 from repositories.queue import QueueRepository
 from schemas.queue import (
     JoinIn,
+    LotteryGroupOut,
+    LotteryProofOut,
     MyEntryOut,
     NowServing,
     PresenceIn,
@@ -32,18 +35,21 @@ from schemas.queue import (
     SessionCreate,
     SessionPublic,
     SessionSettingsIn,
+    SummaryOut,
     TeacherEntryOut,
     TeacherQueueOut,
 )
 from schemas.roster import PublicRosterOut
-from services import presence
+from services import entry_index, presence
 from services.identity import find_or_create_student
 from services.ordering import (
     ORDER_PARK,
     READY_BAND,
     TICKET_PARK,
     banded,
+    lottery_commitment,
     lottery_plan,
+    new_lottery_seed,
     unbanded,
 )
 from services.protocol_calls import (
@@ -59,8 +65,10 @@ from services.serving import (  # noqa: F401
     AVERAGE_SMOOTHING,
     MAX_SERVICE_SECONDS,
     MIN_SERVICE_SECONDS,
+    average_before,
     mark_entry_done,
 )
+from services.summary import session_summary
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_LENGTH = 6
@@ -109,6 +117,21 @@ class QueueFlags:
         )
 
 
+# Wait estimate (DECISIONS.md, item 55). Until a few students have finished, the average is
+# still the default guess, and the page says so. The student at the desk has already spent
+# part of the average: only the rest of it counts, but never less than a quarter, because a
+# long answer is likely to run past the average.
+ETA_MIN_SERVED = 3
+CURRENT_MIN_SHARE = 0.25
+
+
+def current_remaining(average: int, called_at: datetime | None, now: datetime | None = None) -> int:
+    if called_at is None:
+        return average
+    spent = ((now or datetime.now(UTC)) - called_at).total_seconds()
+    return max(round(average - spent), round(average * CURRENT_MIN_SHARE))
+
+
 def build_student_view(
     *,
     ticket: int,
@@ -123,6 +146,9 @@ def build_student_view(
     not_ready_count: int = 0,
     ready_now: bool = False,
     flags: QueueFlags | None = None,
+    called_at: datetime | None = None,
+    served_count: int = 0,
+    now: datetime | None = None,
 ) -> MyEntryOut:
     flags = flags or QueueFlags()
     in_pool = flags.in_pool and status == EntryStatus.WAITING
@@ -134,7 +160,9 @@ def build_student_view(
     elif status == EntryStatus.WAITING:
         position = waiting_before + 1
         ahead = waiting_before + (1 if called_ticket is not None else 0)
-        eta = ahead * avg_service_seconds
+        eta = waiting_before * avg_service_seconds
+        if called_ticket is not None:
+            eta += current_remaining(avg_service_seconds, called_at, now)
     elif status == EntryStatus.CALLED:
         position, ahead, eta = 0, 0, 0
     return MyEntryOut(
@@ -144,6 +172,7 @@ def build_student_view(
         position=position,
         people_ahead=ahead,
         eta_seconds=eta,
+        eta_rough=eta is not None and eta > 0 and served_count < ETA_MIN_SERVED,
         session_status=session_status,
         now_serving=(
             NowServing(ticket=called_ticket, name=(called_name or "") if flags.show_names else None)
@@ -210,6 +239,7 @@ class QueueService:
                         assignment_id=assignment_id,
                         roster_only=data.roster_only,
                         show_student_names=data.show_student_names,
+                        lottery_seed=new_lottery_seed(),
                     )
                     await self.db.flush()
             except IntegrityError:
@@ -268,6 +298,7 @@ class QueueService:
             ready_bonus_points=session.ready_bonus_points,
             ready_skip_questions=session.ready_skip_questions,
             lottery_done=session.lottery_at is not None,
+            lottery_commitment=self._commitment(session),
             session_mode=session.session_mode,
             presence_check=session.presence_check,
             graded=session.assignment_id is not None,
@@ -378,10 +409,12 @@ class QueueService:
             raise ConflictError("Session is full", code="session_full")
 
     async def my_status(self, code: str, token: str) -> MyEntryOut:
-        row = await self.repo.student_view_by_token(normalize_code(code), hash_token(token))
+        code, token_hash = normalize_code(code), hash_token(token)
+        row = await self.repo.student_view_by_token(code, token_hash)
         if row is None:
             await self._get_session(code)
             raise NotFoundError("Entry not found", code="entry_not_found")
+        entry_index.remember(code, token_hash, row.id)
         return self._to_student_view(row)
 
     async def live_entry_id(self, code: str, token: str) -> tuple[str, str]:
@@ -600,6 +633,70 @@ class QueueService:
         notify_changed(session.code)
         return TeacherEntryOut.model_validate(entry)
 
+    async def undo(self, code: str, teacher_id: str, entry_id: str, action: str) -> TeacherEntryOut:
+        """Take back a call, a finish or a skip made a few seconds ago (DECISIONS.md, item 55).
+
+        Only the last step of one entry is undone, and only while it is still the entry's
+        current state: if anything happened to the entry since, the undo is refused.
+        """
+        session = await self._owned(code, teacher_id, lock=True)
+        entry = await self._entry(session, entry_id)
+        now = datetime.now(UTC)
+        window = timedelta(seconds=settings.UNDO_WINDOW_SECONDS)
+        state, moment = {
+            "call": (EntryStatus.CALLED, entry.called_at),
+            "done": (EntryStatus.DONE, entry.finished_at),
+            "skip": (EntryStatus.SKIPPED, entry.finished_at),
+        }[action]
+        if entry.status != state or moment is None:
+            raise ConflictError("Это действие уже нельзя отменить", code="undo_stale")
+        if now - moment > window:
+            raise ConflictError("Время на отмену вышло", code="undo_expired")
+        if session.status != SessionStatus.OPEN:
+            raise ConflictError("Сессия закрыта", code="session_closed")
+        if action == "call":
+            await cancel_open_submission(self.db, session, entry)
+            entry.status = EntryStatus.WAITING
+            entry.called_at = None
+        elif action == "done":
+            submission = await ProtocolRepository(self.db).submission_by_entry(entry.id)
+            if submission is not None and submission.status == SubmissionStatus.COMPLETED:
+                raise ConflictError(
+                    "Сдача уже оценена: исправьте её через правку протокола", code="undo_graded"
+                )
+            await self._require_nobody_called(session)
+            await self.repo.set_average(
+                session.id, average_before(session.avg_service_seconds, entry)
+            )
+            entry.status = EntryStatus.CALLED
+            entry.finished_at = None
+        else:
+            entry.finished_at = None
+            if entry.called_at is None:
+                entry.status = EntryStatus.WAITING
+            else:
+                await self._require_nobody_called(session)
+                entry.status = EntryStatus.CALLED
+                await start_submission(self.db, session, entry)
+        self.db.add(
+            SessionEventORM(
+                session_id=session.id,
+                actor_id=teacher_id,
+                kind="undo",
+                details={"action": action, "entry": entry.id, "ticket": entry.ticket},
+            )
+        )
+        await self.db.commit()
+        notify_changed(session.code)
+        return TeacherEntryOut.model_validate(entry)
+
+    async def _require_nobody_called(self, session: QueueSessionORM) -> None:
+        if await self.repo.get_called(session.id) is not None:
+            raise ConflictError(
+                "Сейчас вызван другой студент: сначала завершите или отмените его вызов",
+                code="already_serving",
+            )
+
     async def requeue(self, code: str, teacher_id: str, entry_id: str) -> TeacherEntryOut:
         session = await self._owned(code, teacher_id, lock=True)
         entry = await self._entry(session, entry_id)
@@ -670,10 +767,10 @@ class QueueService:
             notify_changed(session.code)
         return await self._view(entry.id)
 
-    async def public_roster(self, code: str) -> PublicRosterOut:
+    async def public_roster(self, code: str, query: str = "") -> PublicRosterOut:
         session = await self._get_session(code)
         return await RosterService(self.db).public(
-            session.id, session.teacher_id, session.group_name, session.roster_only
+            session.id, session.teacher_id, session.group_name, session.roster_only, query
         )
 
     async def _require_roster(self, teacher_id: str, group: str | None) -> None:
@@ -731,7 +828,11 @@ class QueueService:
         else:
             groups = [[e.id for e in waiting]]
             labels = ["all"]
-        drawn, numbers = lottery_plan(groups, rest, rng)
+        tickets = {e.id: e.ticket for e in waiting}
+        verifiable = session.lottery_seed is not None and rng is None
+        drawn, numbers = lottery_plan(
+            groups, rest, rng, seed=session.lottery_seed if verifiable else None, tickets=tickets
+        )
         final = {
             entry_id: (number, number - READY_BAND if entry_id in ready_ids else number)
             for entry_id, number in numbers.items()
@@ -749,6 +850,8 @@ class QueueService:
                         "participants": len(order),
                         "first_ticket": first,
                         "order": order,
+                        "join_tickets": [tickets[i] for i in order],
+                        "verifiable": verifiable,
                     },
                 )
             )
@@ -759,6 +862,34 @@ class QueueService:
         await self.db.commit()
         notify_changed(session.code)
         return session
+
+    @staticmethod
+    def _commitment(session: QueueSessionORM) -> str | None:
+        if session.order_mode != "lottery" or session.lottery_seed is None:
+            return None
+        return lottery_commitment(session.lottery_seed)
+
+    async def lottery_proof(self, code: str) -> LotteryProofOut:
+        """Public: the hash before the draw; the seed and drawn join tickets after it."""
+        session = await self._get_session(code)
+        commitment = self._commitment(session)
+        if commitment is None or session.lottery_at is None:
+            return LotteryProofOut(commitment=commitment, done=session.lottery_at is not None)
+        events = [e for e in await self.repo.list_events(session.id) if e.kind == "lottery"]
+        if not all(e.details.get("verifiable") for e in events):
+            return LotteryProofOut(commitment=None, done=True)
+        return LotteryProofOut(
+            commitment=commitment,
+            done=True,
+            seed=session.lottery_seed,
+            groups=[
+                LotteryGroupOut(group=e.details["group"], tickets=e.details["join_tickets"])
+                for e in events
+            ],
+        )
+
+    async def summary(self, code: str, teacher_id: str) -> SummaryOut:
+        return await session_summary(self.db, await self._owned(code, teacher_id))
 
     async def session_events(self, code: str, teacher_id: str) -> list[SessionEventORM]:
         session = await self._owned(code, teacher_id)
@@ -807,6 +938,8 @@ class QueueService:
             not_ready=row.not_ready,
             not_ready_count=row.not_ready_count,
             ready_now=row.ready_now,
+            called_at=row.called_at,
+            served_count=row.served_count,
             flags=QueueFlags(
                 order_mode=row.order_mode,
                 lottery_done=row.lottery_at is not None,

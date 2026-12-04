@@ -64,12 +64,8 @@ async def test_student_sees_called_status_and_eta_accounts_for_current(
     me_a = (await client.get(f"{API}/{code}/me", headers={"X-Entry-Token": anna["token"]})).json()
     assert (me_a["status"], me_a["position"], me_a["eta_seconds"]) == ("called", 0, 0)
     me_b = (await client.get(f"{API}/{code}/me", headers={"X-Entry-Token": boris["token"]})).json()
-    assert (me_b["status"], me_b["position"], me_b["people_ahead"], me_b["eta_seconds"]) == (
-        "waiting",
-        1,
-        1,
-        300,
-    )
+    assert (me_b["status"], me_b["position"], me_b["people_ahead"]) == ("waiting", 1, 1)
+    assert 295 <= me_b["eta_seconds"] <= 300 and me_b["eta_rough"] is True
 
 
 @pytest.mark.asyncio

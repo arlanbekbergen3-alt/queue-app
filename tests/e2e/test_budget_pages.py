@@ -124,7 +124,7 @@ def test_student_sees_an_approximate_call_time(page: Page, api, open_session):
     teacher = make_timed_session(api, open_session, minutes=60, students=2)
     student_join(page, teacher["code"], "Третий Студент")
     expect(page.locator("#eta")).to_have_text(
-        re.compile(r"≈ 10 мин \(около \d\d:\d\d\)"), timeout=SLOW
+        re.compile(r"≈ 10 мин \(около \d\d:\d\d\), предварительно"), timeout=SLOW
     )
     api.post(f"/sessions/{teacher['code']}/next", headers=teacher["headers"])
     first = api.get(f"/sessions/{teacher['code']}/queue", headers=teacher["headers"]).json()[
@@ -132,7 +132,7 @@ def test_student_sees_an_approximate_call_time(page: Page, api, open_session):
     ][0]
     api.post(f"/sessions/{teacher['code']}/entries/{first['id']}/skip", headers=teacher["headers"])
     expect(page.locator("#eta")).to_have_text(
-        re.compile(r"≈ 5 мин \(около \d\d:\d\d\)"), timeout=SLOW
+        re.compile(r"≈ 5 мин \(около \d\d:\d\d\), предварительно"), timeout=SLOW
     )
 
 

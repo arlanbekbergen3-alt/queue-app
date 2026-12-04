@@ -27,6 +27,11 @@ K6_CPUSET="${K6_CPUSET:-}"
 EXTRA_ENV="${EXTRA_ENV:-}"
 APP_CMD="${APP_CMD:-python /scripts/inv_probe.py}"
 SPY="${SPY:-0}"
+# DRIVER=k6 (multi.js, students poll /me) or DRIVER=sse (sse_peak.py, students hold an SSE
+# stream and poll /me once a minute, as the real page does). The SSE driver runs in a
+# container of the app image, which already has httpx.
+DRIVER="${DRIVER:-k6}"
+GRADE_INTERVAL_SECONDS="${GRADE_INTERVAL_SECONDS:-15}"
 
 free_mb() {
   powershell -NoProfile -Command "[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1024)" | tr -d '\r'
@@ -131,14 +136,11 @@ K6_ARGS=""
 [ -n "$K6_CPUSET" ] && K6_ARGS="--cpuset-cpus=$K6_CPUSET"
 
 START=$(date +%s)
-MSYS_NO_PATHCONV=1 docker run --rm -i --name "$K6" --network "$NET" $K6_ARGS \
-  -e BASE_URL="http://$APP:8000" -e TEACHER_INVITE_CODE="$TEACHER_INVITE_CODE" \
-  -e SESSIONS="$SESSIONS" -e STUDENTS="$STUDENTS" \
-  -e ARRIVAL_SECONDS="$ARRIVAL_SECONDS" -e POLL_SECONDS="$POLL_SECONDS" \
-  -v "$DIR:/scripts" \
-  grafana/k6:0.57.0 run --quiet \
-  --summary-export "/scripts/results/inv/$LABEL-summary.json" \
-  /scripts/multi.js > "$OUT/$LABEL-k6.txt" 2>&1 || true
+if [ "$DRIVER" = "sse" ]; then
+  MSYS_NO_PATHCONV=1 docker run --rm -i --name "$K6" --network "$NET" $K6_ARGS     -e BASE_URL="http://$APP:8000" -e TEACHER_INVITE_CODE="$TEACHER_INVITE_CODE"     -e SESSIONS="$SESSIONS" -e STUDENTS="$STUDENTS"     -e ARRIVAL_SECONDS="$ARRIVAL_SECONDS" -e DURATION_SECONDS="$POLL_SECONDS"     -e TEACHER_INTERVAL_SECONDS="$GRADE_INTERVAL_SECONDS"     -e OUT="/out/$LABEL-sse.json"     -v "$DIR:/scripts:ro" -v "$OUT:/out"     --entrypoint python "$IMAGE" /scripts/sse_peak.py > "$OUT/$LABEL-driver.txt" 2>&1 || true
+else
+  MSYS_NO_PATHCONV=1 docker run --rm -i --name "$K6" --network "$NET" $K6_ARGS     -e BASE_URL="http://$APP:8000" -e TEACHER_INVITE_CODE="$TEACHER_INVITE_CODE"     -e SESSIONS="$SESSIONS" -e STUDENTS="$STUDENTS"     -e ARRIVAL_SECONDS="$ARRIVAL_SECONDS" -e POLL_SECONDS="$POLL_SECONDS"     -v "$DIR:/scripts"     grafana/k6:0.57.0 run --quiet     --summary-export "/scripts/results/inv/$LABEL-summary.json"     /scripts/multi.js > "$OUT/$LABEL-k6.txt" 2>&1 || true
+fi
 END=$(date +%s)
 echo "start=$START end=$END" >> "$OUT/$LABEL-state.txt"
 

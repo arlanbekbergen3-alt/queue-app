@@ -14,7 +14,7 @@ from services.practice import (
 router = APIRouter(prefix="/practice", tags=["Practice"])
 
 
-def get_practice_service(db: DbSession) -> PracticeService:
+async def get_practice_service(db: DbSession) -> PracticeService:
     return PracticeService(db)
 
 

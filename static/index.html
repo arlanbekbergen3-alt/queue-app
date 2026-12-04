@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Очередь на сдачу</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4f46e5">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --text:#1c1f26; --muted:#6b7280; --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --border:#e2e5ea; }
   @media (prefers-color-scheme: dark) {
@@ -38,6 +42,9 @@
   .row { display:flex; justify-content:space-between; gap:12px; margin-top:14px; }
   .check { display:flex; align-items:center; gap:10px; color:var(--text); font-size:16px; }
   .check input { width:auto; margin:0; }
+  #lottery-proof { margin-top:12px; }
+  #lottery-proof summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
+  .fingerprint { display:block; font-size:18px; letter-spacing:1px; margin:6px 0; word-break:break-all; }
   .roster { display:flex; flex-wrap:wrap; gap:6px; max-height:230px; overflow-y:auto; margin-top:8px; }
   .roster button { width:auto; margin:0; padding:9px 12px; min-height:44px; font-size:15px; font-weight:500; background:var(--bg); color:var(--text); border:1px solid var(--border); }
   .roster button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -73,6 +80,10 @@
     <button class="hidden" id="quick-join">Войти</button>
     <button id="join-btn">Встать в очередь</button>
     <div class="err" id="join-err"></div>
+    <div id="install-box" class="hidden">
+      <button class="ghost" id="install-btn">Установить на телефон</button>
+      <div class="muted small" id="install-hint"></div>
+    </div>
   </section>
 
   <section class="card hidden" id="queue-view">
@@ -88,6 +99,16 @@
     <div class="row" id="row-now"><span class="muted">Сейчас у преподавателя</span><strong id="now-serving">—</strong></div>
     <div class="row" id="row-eta"><span class="muted">Примерное ожидание</span><strong id="eta">—</strong></div>
     <div class="row"><span class="muted">Ваш номер</span><strong id="ticket">—</strong></div>
+    <details id="lottery-proof" class="hidden">
+      <summary>Честность жеребьёвки</summary>
+      <div class="muted small" id="lottery-text"></div>
+      <code class="fingerprint" id="lottery-hash"></code>
+      <div class="small" id="lottery-check"></div>
+    </details>
+    <label class="check" id="sound-row" style="margin-top:14px" for="sound-on"><input type="checkbox" id="sound-on"> Звук, когда подходит очередь</label>
+    <div class="muted small hidden" id="sound-locked">Коснитесь страницы, чтобы браузер разрешил звук.</div>
+    <label class="check hidden" id="push-row" for="push-on"><input type="checkbox" id="push-on"> Уведомление, даже если браузер свёрнут</label>
+    <div class="muted small hidden" id="push-note"></div>
     <div id="priority-box" class="hidden">
       <div class="row"><span class="muted">Готовность</span><strong id="ready-state">Ещё готовлюсь</strong></div>
       <button class="ghost hidden" id="readynow-btn">Готов сдать сразу</button>
@@ -162,7 +183,89 @@ const $ = (id) => document.getElementById(id);
 let state = loadState();
 let timer = null;
 let failures = 0;
-let announced = false;
+// Alerts: "you are next" once, "you are called" with a repeat while the page is in the
+// background. Vibration alone is not enough: iPhone browsers have no navigator.vibrate.
+let alerted = "";
+const alerts = (() => {
+  const SOUND_KEY = "queue-sound";
+  const REPEAT_MS = 15000;
+  const REPEATS = 2;
+  const baseTitle = document.title;
+  let ctx = null;
+  let flashTimer = null;
+  let repeatTimer = null;
+  let current = "";
+  const soundOn = () => { try { return localStorage.getItem(SOUND_KEY) !== "off"; } catch { return true; } };
+  // unlock runs on pointerdown. Hiding the hint at once would move everything below it
+  // before the finger is lifted, and the tap would land on another element: wait it out.
+  const showLockLater = () => setTimeout(showLock, 500);
+  function unlock() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!ctx && Ctx) ctx = new Ctx();
+      if (ctx && ctx.state === "suspended") ctx.resume().then(showLockLater, showLockLater);
+    } catch {}
+    showLockLater();
+  }
+  function showLock() {
+    const locked = soundOn() && (!ctx || ctx.state !== "running");
+    $("sound-locked").classList.toggle("hidden", !locked || $("status-badge").dataset.status !== "waiting");
+  }
+  function beep(notes) {
+    if (!soundOn() || !ctx || ctx.state !== "running") return;
+    let t = ctx.currentTime + 0.02;
+    for (const [freq, length] of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + length + 0.05);
+      t += length + 0.1;
+    }
+  }
+  function vibrate(pattern) { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch {} }
+  function title(text) {
+    current = text;
+    clearInterval(flashTimer);
+    flashTimer = null;
+    document.title = text ? text + " — " + baseTitle : baseTitle;
+    if (text && document.visibilityState === "hidden") {
+      let on = true;
+      flashTimer = setInterval(() => { on = !on; document.title = on ? text + " — " + baseTitle : baseTitle; }, 1000);
+    }
+  }
+  const CALLED = [[880, 0.18], [1175, 0.18], [880, 0.18], [1175, 0.3]];
+  return {
+    unlock,
+    soundOn,
+    setSound(on) {
+      try { localStorage.setItem(SOUND_KEY, on ? "on" : "off"); } catch {}
+      if (on) { unlock(); beep([[880, 0.15]]); }
+      showLock();
+    },
+    next() { title("Вы следующий"); beep([[660, 0.2]]); vibrate(200); },
+    called() {
+      title("Вас вызвали");
+      beep(CALLED);
+      vibrate([300, 150, 300]);
+      clearInterval(repeatTimer);
+      let left = REPEATS;
+      repeatTimer = setInterval(() => {
+        if (left-- <= 0 || document.visibilityState === "visible") { clearInterval(repeatTimer); return; }
+        beep(CALLED);
+        vibrate([300, 150, 300]);
+      }, REPEAT_MS);
+    },
+    clear() { clearInterval(repeatTimer); title(""); },
+    visible() { if (flashTimer) title(current); },
+    showLock,
+  };
+})();
 let live = null;
 let sessionInfo = null;
 let liveConnected = false;
@@ -223,7 +326,13 @@ function offerQuickJoin() {
   quick.classList.toggle("hidden", !offered);
   if (offered) quick.textContent = "Войти как " + name;
 }
+let rosterCode = "";
+let rosterTimer = 0;
+let rosterAsked = "";
 function hideRoster() {
+  rosterCode = "";
+  rosterAsked = "";
+  clearTimeout(rosterTimer);
   $("roster-box").classList.add("hidden");
   $("roster-list").replaceChildren();
   $("name").readOnly = false;
@@ -232,7 +341,7 @@ function hideRoster() {
 async function showRoster(code, only) {
   const roster = await request("/" + encodeURIComponent(code) + "/roster");
   if (previewCode !== code) return;
-  if (!roster.names.length) {
+  if (!roster.free) {
     if (!only) return;
     $("roster-hint").textContent = "Все из списка группы уже записались. Если вас нет в очереди, подойдите к преподавателю";
     $("name").readOnly = true;
@@ -241,22 +350,46 @@ async function showRoster(code, only) {
     $("roster-box").classList.remove("hidden");
     return;
   }
+  rosterCode = code;
+  $("roster-hint").textContent = only
+    ? "Начните вводить фамилию и выберите себя в списке группы"
+    : "Начните вводить фамилию: подскажем, как вы записаны в списке группы";
+  $("roster-box").classList.remove("hidden");
+  searchRoster();
+}
+// The page never gets the whole list (KNOWN_ISSUES, item 34): only up to 5 free names that
+// match at least two typed letters.
+async function searchRoster() {
+  const code = rosterCode;
+  const typed = $("name").value.trim();
+  if (!code || typed === rosterAsked) return;
+  rosterAsked = typed;
   const list = $("roster-list");
+  if (typed.length < 2) { list.replaceChildren(); return; }
+  let roster;
+  try {
+    roster = await request("/" + encodeURIComponent(code) + "/roster?q=" + encodeURIComponent(typed));
+  } catch { rosterAsked = ""; return; }
+  if (rosterCode !== code || $("name").value.trim() !== typed) return;
   list.replaceChildren();
   for (const name of roster.names) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = name;
+    button.classList.toggle("on", name === typed);
     button.addEventListener("click", () => {
       $("name").value = name;
+      rosterAsked = name;
       for (const other of list.children) other.classList.toggle("on", other === button);
+      offerQuickJoin();
     });
     list.append(button);
   }
-  $("roster-hint").textContent = only ? "Выберите себя в списке группы" : "Выберите себя в списке или введите имя";
-  $("name").readOnly = only;
-  if (only) { $("name").value = ""; $("name").placeholder = "Выберите себя в списке"; }
-  $("roster-box").classList.remove("hidden");
+}
+function queueRosterSearch() {
+  if (!rosterCode) return;
+  clearTimeout(rosterTimer);
+  rosterTimer = setTimeout(searchRoster, 250);
 }
 let previewCode = "";
 async function previewSession() {
@@ -277,6 +410,27 @@ async function previewSession() {
     $("perks-join").textContent = offered ? perksText(info) : "";
     $("presence-box").classList.toggle("hidden", !(info.presence_check === "rotating_code" && info.join_open && info.status === "open"));
   } catch {}
+}
+// The estimate counts down between updates, so a page left open does not keep showing the
+// minutes it got when it last heard from the server. While anyone is ahead it never drops
+// below a minute: the next update corrects it.
+let etaBase = null;
+let etaTimer = 0;
+function setEta(entry) {
+  clearInterval(etaTimer);
+  etaBase = entry.status === "waiting" && entry.eta_seconds != null
+    ? { seconds: entry.eta_seconds, at: Date.now(), ahead: entry.people_ahead || 0, rough: !!entry.eta_rough }
+    : null;
+  showEta();
+  if (etaBase && etaBase.seconds > 0) etaTimer = setInterval(showEta, 30000);
+}
+function showEta() {
+  const eta = $("eta");
+  if (!etaBase) { eta.textContent = "—"; eta.title = ""; return; }
+  let left = etaBase.seconds - Math.round((Date.now() - etaBase.at) / 1000);
+  if (etaBase.ahead > 0) left = Math.max(left, 60);
+  eta.textContent = formatEta(left) + (etaBase.rough ? ", предварительно" : "");
+  eta.title = etaBase.rough ? "Сдали ещё меньше трёх человек: оценка исходит из времени по умолчанию и уточнится после первых сдач" : "";
 }
 function formatEta(seconds) {
   if (seconds == null) return "—";
@@ -318,28 +472,6 @@ async function readEvents(url, headers, signal, onEvent, onActivity) {
   }
 }
 
-const RETRY_ATTEMPTS = 4;
-const RETRY_NOW_MAX_S = 15;
-const RETRY_LIMIT_MAX_S = 65;
-function retryDelaySeconds(response, code) {
-  if (code === "presence_locked") return null;
-  const header = Number(response.headers.get("Retry-After"));
-  const wait = Number.isFinite(header) && header > 0 ? header : 2;
-  const longest = response.status === 429 ? RETRY_LIMIT_MAX_S : RETRY_NOW_MAX_S;
-  return wait > longest ? null : wait + Math.random() * 1.5;
-}
-async function waitWithNote(seconds) {
-  const note = $("retry-note");
-  const until = Date.now() + seconds * 1000;
-  for (;;) {
-    const left = Math.ceil((until - Date.now()) / 1000);
-    if (left <= 0) break;
-    note.textContent = "Сервер занят, повторяем через " + left + " с…";
-    note.classList.remove("hidden");
-    await new Promise((resolve) => setTimeout(resolve, Math.min(1000, Math.max(50, until - Date.now()))));
-  }
-  note.classList.add("hidden");
-}
 async function request(path, options = {}) {
   const { idempotent, ...init } = options;
   const method = (init.method || "GET").toUpperCase();
@@ -401,7 +533,8 @@ async function join() {
     });
     try { localStorage.setItem("queue-name", name); } catch {}
     saveState({ code, token });
-    announced = false;
+    alerted = "";
+    alerts.unlock();
     failures = 0;
     render(entry);
     schedule();
@@ -465,7 +598,7 @@ function render(entry) {
   const over = entry.status === "done" || entry.status === "left";
   $("row-now").classList.toggle("hidden", over);
   $("row-eta").classList.toggle("hidden", over);
-  $("eta").textContent = entry.status === "waiting" ? formatEta(entry.eta_seconds) : "—";
+  setEta(entry);
 
   const message = $("message");
   message.replaceChildren();
@@ -511,18 +644,168 @@ function render(entry) {
     $("position").textContent = "✓";
     $("position-label").textContent = "подходите к преподавателю";
     addMessage("Вас вызвали! Подойдите к преподавателю", "ok");
-    if (!announced) {
-      announced = true;
-      try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch {}
-    }
   } else {
     $("position").textContent = entry.status === "done" ? "✓" : "–";
     $("position-label").textContent = "";
     if (entry.status === "skipped") addMessage("Вас пропустили. Подойдите к преподавателю — он может вернуть вас в очередь", "warn");
     if (entry.status === "done") addMessage("Сдача завершена, результат ниже", "ok");
   }
+  const alertKey = entry.status === "called" ? "called"
+    : entry.status === "waiting" && entry.position === 1 && !entry.not_ready && entry.session_status !== "closed" ? "next" : "";
+  if (alertKey !== alerted) {
+    if (alertKey === "called") alerts.called();
+    else if (alertKey === "next") alerts.next();
+    else alerts.clear();
+    alerted = alertKey;
+  }
+  $("sound-row").classList.toggle("hidden", !active);
+  showPush(active);
+  $("sound-on").checked = alerts.soundOn();
+  alerts.showLock();
+  showLotteryProof(entry);
   if (entry.status === "done") loadResult();
   else if (resultLoaded) { resultLoaded = false; $("result").replaceChildren(); }
+}
+
+// Verifiable lottery (DECISIONS.md, item 55): before the draw the page shows and remembers
+// the hash of the session's secret seed; after the draw it checks the published seed against
+// the remembered hash and recomputes the order from it.
+let lotteryShown = "";
+function fingerprint(hash) {
+  return hash.slice(0, 16).match(/.{4}/g).join(" ");
+}
+async function sha256(text) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+}
+async function lotteryVerdict(proof, remembered) {
+  if (!window.crypto || !crypto.subtle) return "Браузер не умеет считать SHA-256 на этой странице: проверьте вручную по инструкции (README).";
+  if (await sha256(proof.seed) !== proof.commitment) return "✗ Зерно не совпадает с отпечатком. Сообщите преподавателю.";
+  if (remembered && remembered !== proof.commitment) return "✗ Отпечаток отличается от того, что вы видели до жеребьёвки. Сообщите преподавателю.";
+  const all = proof.groups.flatMap(g => g.tickets).sort((a, b) => a - b);
+  const final = await sha256(proof.seed + ":" + all.join(","));
+  for (const group of proof.groups) {
+    const keys = new Map();
+    for (const t of group.tickets) keys.set(t, await sha256(final + ":" + t));
+    const expected = [...group.tickets].sort((a, b) => (keys.get(a) < keys.get(b) ? -1 : 1));
+    if (expected.join(",") !== group.tickets.join(",")) return "✗ Порядок не совпадает с зерном. Сообщите преподавателю.";
+  }
+  return remembered
+    ? "✓ Проверено: зерно совпадает с отпечатком, который вы видели до жеребьёвки, и порядок получен из него."
+    : "✓ Зерно совпадает с отпечатком, порядок получен из него. Отпечаток до жеребьёвки эта страница не видела.";
+}
+async function showLotteryProof(entry) {
+  const box = $("lottery-proof");
+  const key = state.code + ":" + (entry.order_mode === "lottery") + ":" + !!entry.in_pool;
+  if (key === lotteryShown) return;
+  lotteryShown = key;
+  if (entry.order_mode !== "lottery") { box.classList.add("hidden"); return; }
+  let proof;
+  try { proof = await request("/" + encodeURIComponent(state.code) + "/lottery"); } catch { lotteryShown = ""; return; }
+  if (!proof.commitment) { box.classList.add("hidden"); return; }
+  const memo = "queue-lottery:" + state.code;
+  let remembered = null;
+  try { remembered = localStorage.getItem(memo); } catch {}
+  $("lottery-hash").textContent = fingerprint(proof.commitment);
+  $("lottery-hash").title = proof.commitment;
+  box.classList.remove("hidden");
+  if (!proof.done) {
+    try { localStorage.setItem(memo, proof.commitment); } catch {}
+    $("lottery-text").textContent = "Отпечаток зерна жеребьёвки. Он зафиксирован до записи и не меняется: сравните с соседями или с табло. После жеребьёвки откроется зерно, и страница проверит порядок сама.";
+    $("lottery-check").textContent = "";
+    return;
+  }
+  $("lottery-text").textContent = "Отпечаток зерна жеребьёвки:";
+  $("lottery-check").textContent = await lotteryVerdict(proof, remembered);
+}
+
+// Push notifications (DECISIONS.md, item 56). Off unless the server has VAPID keys and the
+// browser supports push; the choice is remembered and re-applied to the next entry.
+const PUSH_KEY = "queue-push";
+let pushInfo = null;
+let pushSynced = "";
+let pushBusy = false;
+let pushShown = "";
+const pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+function pushWanted() {
+  try { return localStorage.getItem(PUSH_KEY) === "1"; } catch { return false; }
+}
+function pushNote(text) {
+  $("push-note").textContent = text || "";
+  $("push-note").classList.toggle("hidden", !text);
+}
+function keyBytes(base64url) {
+  const raw = atob(base64url.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - base64url.length % 4) % 4));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+async function pushSubscription() {
+  const registration = await navigator.serviceWorker.ready;
+  return (await registration.pushManager.getSubscription())
+    || registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushInfo.public_key) });
+}
+async function sendSubscription() {
+  const subscription = (await pushSubscription()).toJSON();
+  await request("/" + encodeURIComponent(state.code) + "/push", {
+    method: "PUT",
+    idempotent: true,
+    headers: { "Content-Type": "application/json", "X-Entry-Token": state.token },
+    body: JSON.stringify({ endpoint: subscription.endpoint, keys: subscription.keys }),
+  });
+}
+async function showPush(active) {
+  const row = $("push-row");
+  if (!pushSupported || !active || !state) { row.classList.add("hidden"); return; }
+  if (pushInfo === null) {
+    pushInfo = fetch("/api/v1/push/key").then((r) => r.json()).catch(() => ({ enabled: false }));
+  }
+  pushInfo = await pushInfo;
+  if (!pushInfo.enabled) { row.classList.add("hidden"); return; }
+  row.classList.remove("hidden");
+  // The box is set once per entry: renders come every few seconds and must not undo a click.
+  const key = state.code + ":" + state.token;
+  if (pushBusy || pushShown === key) return;
+  pushShown = key;
+  $("push-on").checked = pushWanted() && Notification.permission === "granted";
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) && !matchMedia("(display-mode: standalone)").matches && navigator.standalone !== true;
+  if (ios && !$("push-on").checked) pushNote("На iPhone уведомления приходят, только если открыть очередь с экрана «Домой».");
+  if ($("push-on").checked && pushSynced !== key) {
+    pushSynced = key;
+    try { await sendSubscription(); } catch { pushSynced = ""; }
+  }
+}
+async function togglePush(event) {
+  const on = event.target.checked;
+  pushNote("");
+  pushBusy = true;
+  try {
+    if (on) {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        event.target.checked = false;
+        pushNote("Браузер запретил уведомления. Разрешите их в настройках сайта и включите снова.");
+        return;
+      }
+      await sendSubscription();
+      pushSynced = state.code + ":" + state.token;
+      pushNote("Включено: придёт уведомление, когда вы будете следующим и когда вас вызовут.");
+    } else {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      await request("/" + encodeURIComponent(state.code) + "/push", {
+        method: "DELETE",
+        idempotent: true,
+        headers: { "Content-Type": "application/json", "X-Entry-Token": state.token },
+        body: JSON.stringify({ endpoint: subscription ? subscription.endpoint : null }),
+      });
+      pushSynced = "";
+    }
+    try { localStorage.setItem(PUSH_KEY, on ? "1" : "0"); } catch {}
+  } catch (error) {
+    event.target.checked = !on;
+    pushNote(error.message || "Не удалось включить уведомления");
+  } finally {
+    pushBusy = false;
+  }
 }
 
 let resultLoaded = false;
@@ -724,6 +1007,8 @@ async function startLive() {
 
 function resetToJoin() {
   stopLive();
+  alerts.clear();
+  alerted = "";
   clearTimeout(timer);
   const code = state ? state.code : "";
   saveState(null);
@@ -740,11 +1025,16 @@ $("readynow-btn").addEventListener("click", setPriority);
 $("code").addEventListener("input", previewSession);
 $("code").addEventListener("input", offerQuickJoin);
 $("name").addEventListener("input", offerQuickJoin);
+$("name").addEventListener("input", queueRosterSearch);
 $("quick-join").addEventListener("click", join);
 $("again-btn").addEventListener("click", resetToJoin);
 document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") alerts.visible();
   if (document.visibilityState === "visible" && state) poll();
 });
+document.addEventListener("pointerdown", alerts.unlock, { passive: true });
+$("sound-on").addEventListener("change", (e) => alerts.setSound(e.target.checked));
+$("push-on").addEventListener("change", togglePush);
 for (const id of ["code", "name"]) {
   $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
 }
@@ -756,6 +1046,32 @@ const urlPresence = new URLSearchParams(location.search).get("p");
 if (urlPresence) $("presence-code").value = urlPresence.replace(/[^0-9]/g, "").slice(0, 6);
 const resumable = state && state.code && state.token && (!urlCode || state.code === urlCode.toUpperCase());
 if (resumable) { show("queue"); poll(); } else { show("join"); previewSession(); offerQuickJoin(); }
+
+// Installable page (DECISIONS.md, item 55). Chrome and Edge offer their own prompt, which the
+// button opens; Safari on iPhone has no prompt, so the page tells where the menu item is.
+let installPrompt = null;
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  $("install-hint").textContent = "Страница откроется отдельным приложением, без вкладок браузера.";
+  $("install-btn").classList.remove("hidden");
+  $("install-box").classList.remove("hidden");
+});
+window.addEventListener("appinstalled", () => $("install-box").classList.add("hidden"));
+$("install-btn").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => null);
+  installPrompt = null;
+  $("install-box").classList.add("hidden");
+});
+if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+  $("install-btn").classList.add("hidden");
+  $("install-hint").textContent = "Чтобы открыть очередь как приложение: Safari → «Поделиться» → «На экран „Домой“».";
+  $("install-box").classList.remove("hidden");
+}
 </script>
 </body>
 </html>

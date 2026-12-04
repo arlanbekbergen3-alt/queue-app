@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -40,6 +42,12 @@ def test_lottery_hides_numbers_until_the_teacher_closes_registration_and_shuffle
         expect(page.locator("#ticket")).to_have_text("—")
     expect(people[0][1].locator("#message")).to_contain_text("Записалось: 3", timeout=SLOW)
     shot(people[0][1], "student-lottery-pool")
+    first_page = people[0][1]
+    first_page.locator("#lottery-proof summary").click()
+    expect(first_page.locator("#lottery-hash")).to_have_text(
+        re.compile(r"^[0-9a-f]{4}( [0-9a-f]{4}){3}$"), timeout=SLOW
+    )
+    seen = first_page.locator("#lottery-hash").inner_text()
 
     teacher_ctx, teacher = teacher_page(browser, live_server, session)
     expect(row(teacher, "Студент А")).to_be_visible(timeout=SLOW)
@@ -61,6 +69,8 @@ def test_lottery_hides_numbers_until_the_teacher_closes_registration_and_shuffle
         tickets.append(page.locator("#ticket").inner_text())
     assert sorted(tickets) == ["№ 1", "№ 2", "№ 3"]
     expect(people[0][1].locator("#message")).not_to_contain_text("Вы в списке")
+    expect(first_page.locator("#lottery-check")).to_contain_text("✓ Проверено", timeout=SLOW)
+    expect(first_page.locator("#lottery-hash")).to_have_text(seen)
 
     teacher.click("#lottery-log-btn")
     expect(teacher.locator("#lottery-log")).to_contain_text("участников: 3", timeout=SLOW)

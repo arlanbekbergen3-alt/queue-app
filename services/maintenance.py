@@ -1,7 +1,10 @@
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.events import notify_changed
@@ -10,6 +13,24 @@ from repositories.queue import QueueRepository
 from services.protocol_calls import cancel_open_submissions, session_ids_by_code
 
 logger = logging.getLogger(__name__)
+
+# pg_advisory_lock keys: with several processes only one runs each background job.
+REAPER_LOCK = 724_001
+RETENTION_LOCK = 724_002
+
+
+@asynccontextmanager
+async def single_runner(factory: async_sessionmaker[AsyncSession], key: int) -> AsyncIterator[bool]:
+    """Yields True in the one process that got the lock; it is held on its own connection
+    for the whole job, so jobs that commit in batches stay exclusive."""
+    async with factory() as db:
+        conn = await db.connection()
+        mine = bool(await conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": key}))
+        try:
+            yield mine
+        finally:
+            if mine:
+                await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": key})
 
 
 async def close_idle_sessions(
@@ -35,6 +56,8 @@ async def reaper_loop(
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            await close_idle_sessions(factory, hours)
+            async with single_runner(factory, REAPER_LOCK) as mine:
+                if mine:
+                    await close_idle_sessions(factory, hours)
         except Exception:
             logger.exception("Idle session cleanup failed")

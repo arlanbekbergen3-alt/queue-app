@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Табло очереди</title>
+<link rel="stylesheet" href="/ui.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font:20px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:#fff; color:#111; min-height:100vh; }
+  main { min-height:100vh; display:flex; flex-direction:column; padding:4vh 5vw; gap:3vh; }
+  header { display:flex; justify-content:space-between; align-items:baseline; gap:24px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:clamp(22px, 3.2vw, 44px); font-weight:600; }
+  .code { font-size:clamp(22px, 3.2vw, 44px); font-weight:700; letter-spacing:.12em; }
+  .label { font-size:clamp(18px, 2.4vw, 32px); color:#555; margin:0; }
+  #now { font-size:clamp(64px, 16vw, 220px); font-weight:800; line-height:1; color:#15803d; }
+  #now-name { font-size:clamp(24px, 4vw, 56px); font-weight:600; min-height:1.2em; }
+  #next { display:flex; flex-wrap:wrap; gap:2vw; margin:0; padding:0; list-style:none; }
+  #next li { font-size:clamp(32px, 6vw, 88px); font-weight:700; padding:.1em .45em; border:3px solid #d4d4d8; border-radius:16px; }
+  #next li:first-child { border-color:#2563eb; color:#1d4ed8; }
+  #next li small { display:block; font-size:.35em; font-weight:600; color:#444; }
+  .muted { color:#555; }
+  #note { font-size:clamp(24px, 3.5vw, 48px); font-weight:600; }
+  footer { margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
+  footer button { font:inherit; font-size:16px; padding:10px 16px; border-radius:10px; border:1px solid #d4d4d8; background:#fff; color:#111; cursor:pointer; }
+  .hidden { display:none !important; }
+  #stale { color:#b45309; font-weight:600; }
+  #lottery-hash { font:700 clamp(28px, 5vw, 64px)/1.2 ui-monospace,Consolas,monospace; letter-spacing:.06em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Табло очереди</h1>
+    <div class="code" id="code"></div>
+  </header>
+  <section id="serving">
+    <p class="label">Сейчас сдаёт</p>
+    <div id="now">—</div>
+    <div id="now-name"></div>
+  </section>
+  <section id="upcoming">
+    <p class="label">Следующие</p>
+    <ul id="next"></ul>
+  </section>
+  <div id="note" class="hidden"></div>
+  <div id="lottery" class="hidden"><p class="label">Отпечаток жеребьёвки: сфотографируйте или сравните со своим телефоном</p><div id="lottery-hash"></div></div>
+  <footer>
+    <span class="muted" id="waiting"></span>
+    <span id="stale" class="hidden" role="status">Нет связи с сервером, данные могут быть устаревшими</span>
+    <button id="fullscreen-btn">Во весь экран</button>
+  </footer>
+</main>
+<script src="/ui.js"></script>
+<script>
+const API = "/api/v1/sessions";
+const TOKEN_KEY = "queue-teacher-token";
+const SHOWN_NEXT = 5;
+const POLL_MS = 5000;
+const LIVE_RETRY_MS = 5000;
+const $ = (id) => document.getElementById(id);
+const code = (new URLSearchParams(location.search).get("code") || "").toUpperCase();
+let token = null;
+try { token = sessionStorage.getItem(TOKEN_KEY); } catch {}
+let pollTimer = null;
+let liveOn = false;
+let lotteryLoaded = false;
+
+// The hash of the lottery seed, shown while students sign up (DECISIONS.md, item 55).
+async function showLottery(pool) {
+  $("lottery").classList.toggle("hidden", !pool || !$("lottery-hash").textContent);
+  if (!pool || lotteryLoaded) return;
+  lotteryLoaded = true;
+  try {
+    const response = await fetch(API + "/" + encodeURIComponent(code) + "/lottery");
+    const proof = response.ok ? await response.json() : null;
+    if (!proof || !proof.commitment) return;
+    $("lottery-hash").textContent = proof.commitment.slice(0, 16).match(/.{4}/g).join(" ");
+    $("lottery").classList.remove("hidden");
+  } catch { lotteryLoaded = false; }
+}
+
+function note(text) {
+  $("note").textContent = text || "";
+  $("note").classList.toggle("hidden", !text);
+}
+
+function render(queue) {
+  $("stale").classList.add("hidden");
+  $("title").textContent = sessionName(queue.title, queue.group);
+  $("code").textContent = queue.code;
+  const showNames = queue.show_student_names;
+  const called = queue.entries.find((e) => e.status === "called");
+  const waiting = queue.entries.filter((e) => e.status === "waiting");
+  const pool = queue.order_mode === "lottery" && !queue.lottery_done;
+  $("now").textContent = called ? "№ " + called.ticket : "—";
+  $("now-name").textContent = called && showNames ? called.name : "";
+  const list = $("next");
+  list.replaceChildren();
+  if (!pool) {
+    for (const entry of waiting.slice(0, SHOWN_NEXT)) {
+      const li = document.createElement("li");
+      li.textContent = "№ " + entry.ticket;
+      if (showNames) {
+        const name = document.createElement("small");
+        name.textContent = entry.name;
+        li.append(name);
+      }
+      list.append(li);
+    }
+  }
+  $("upcoming").classList.toggle("hidden", pool || waiting.length === 0);
+  showLottery(pool && queue.status !== "closed");
+  $("waiting").textContent = "Ждут: " + queue.waiting_count;
+  if (queue.status === "closed") note("Сессия закрыта");
+  else if (pool) note("Идёт запись. Порядок определит жеребьёвка после закрытия записи. Записалось: " + queue.waiting_count);
+  else if (!called && waiting.length === 0) note(queue.join_open ? "Очередь пуста, вставайте по коду " + queue.code : "Очередь пуста");
+  else note("");
+}
+
+async function load() {
+  const response = await fetchRetrying(API + "/" + encodeURIComponent(code) + "/queue", {
+    headers: { Authorization: "Bearer " + token },
+  });
+  if (response.status === 401 || response.status === 404) {
+    note("Нет доступа к этой сессии. Откройте табло кнопкой на рабочем экране преподавателя.");
+    return false;
+  }
+  if (!response.ok) throw new Error("queue " + response.status);
+  render(await response.json());
+  return true;
+}
+
+async function poll() {
+  clearTimeout(pollTimer);
+  try {
+    if (!(await load())) return;
+  } catch {
+    $("stale").classList.remove("hidden");
+  }
+  if (!liveOn) pollTimer = setTimeout(poll, POLL_MS);
+}
+
+async function live() {
+  if (!window.ReadableStream) return;
+  try {
+    const response = await fetch(API + "/" + encodeURIComponent(code) + "/queue/events", {
+      headers: { Authorization: "Bearer " + token, Accept: "text/event-stream" },
+    });
+    if (!response.ok || !response.body) throw new Error("stream " + response.status);
+    liveOn = true;
+    clearTimeout(pollTimer);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        let name = "message";
+        let data = "";
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event:")) name = line.slice(6).trim();
+          else if (line.startsWith("data:")) data += line.slice(5).trim();
+        }
+        if (name === "entry" && data) render(JSON.parse(data));
+        if (name === "end") return;
+      }
+    }
+  } catch {
+    $("stale").classList.remove("hidden");
+  } finally {
+    liveOn = false;
+  }
+  poll();
+  setTimeout(live, LIVE_RETRY_MS);
+}
+
+$("fullscreen-btn").addEventListener("click", () => {
+  try { document.documentElement.requestFullscreen().catch(() => {}); } catch {}
+});
+document.addEventListener("fullscreenchange", () => {
+  $("fullscreen-btn").classList.toggle("hidden", Boolean(document.fullscreenElement));
+});
+
+if (!code) note("В адресе нет кода сессии.");
+else if (!token) note("Откройте табло кнопкой «Табло очереди» на рабочем экране преподавателя: так оно получит доступ к сессии.");
+else poll().then(live);
+</script>
+</body>
+</html>

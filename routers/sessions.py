@@ -1,10 +1,14 @@
-from fastapi import APIRouter, Depends, Request, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from core.dependencies import CurrentTeacher, EntryToken, QueueServiceDep
 from core.ratelimit import client_ip, limit_join, limit_token
+from core.security import hash_token
 from schemas.history import SessionEventOut
 from schemas.queue import (
     JoinIn,
+    LotteryProofOut,
     MyEntryOut,
     PresenceIn,
     PresenceOut,
@@ -14,10 +18,14 @@ from schemas.queue import (
     SessionOut,
     SessionPublic,
     SessionSettingsIn,
+    SummaryOut,
     TeacherEntryOut,
     TeacherQueueOut,
+    UndoIn,
 )
 from schemas.roster import PublicRosterOut
+from services.live import cached_student_view
+from services.queue import normalize_code
 
 router = APIRouter(prefix="/sessions", tags=["Sessions"])
 
@@ -37,9 +45,23 @@ async def session_info(code: str, service: QueueServiceDep):
     return await service.public_info(code)
 
 
+@router.get("/{code}/summary", response_model=SummaryOut)
+async def summary(code: str, teacher: CurrentTeacher, service: QueueServiceDep):
+    return await service.summary(code, teacher.id)
+
+
+@router.get("/{code}/lottery", response_model=LotteryProofOut)
+async def lottery_proof(code: str, service: QueueServiceDep):
+    return await service.lottery_proof(code)
+
+
 @router.get("/{code}/roster", response_model=PublicRosterOut)
-async def session_roster(code: str, service: QueueServiceDep):
-    return await service.public_roster(code)
+async def session_roster(
+    code: str,
+    service: QueueServiceDep,
+    q: Annotated[str, Query(max_length=120)] = "",
+):
+    return await service.public_roster(code, q)
 
 
 @router.post("/{code}/join", response_model=MyEntryOut, dependencies=[Depends(limit_join)])
@@ -49,6 +71,9 @@ async def join(code: str, data: JoinIn, request: Request, service: QueueServiceD
 
 @router.get("/{code}/me", response_model=MyEntryOut, dependencies=[Depends(limit_token)])
 async def my_status(code: str, token: EntryToken, service: QueueServiceDep):
+    cached = cached_student_view(normalize_code(code), hash_token(token))
+    if cached is not None:
+        return cached
     return await service.my_status(code, token)
 
 
@@ -139,6 +164,13 @@ async def done(code: str, entry_id: str, teacher: CurrentTeacher, service: Queue
 @router.post("/{code}/entries/{entry_id}/skip", response_model=TeacherEntryOut)
 async def skip(code: str, entry_id: str, teacher: CurrentTeacher, service: QueueServiceDep):
     return await service.skip(code, teacher.id, entry_id)
+
+
+@router.post("/{code}/entries/{entry_id}/undo", response_model=TeacherEntryOut)
+async def undo(
+    code: str, entry_id: str, data: UndoIn, teacher: CurrentTeacher, service: QueueServiceDep
+):
+    return await service.undo(code, teacher.id, entry_id, data.action)
 
 
 @router.post("/{code}/entries/{entry_id}/requeue", response_model=TeacherEntryOut)

@@ -11,10 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import RUN_SUFFIX, TEST_DATABASE_URL
 
 ROOT = Path(__file__).resolve().parent.parent
-MIGRATION_DB = "queue_migration_test"
+MIGRATION_DB = f"queue_migration_test_{RUN_SUFFIX}"
 URL = TEST_DATABASE_URL.set(database=MIGRATION_DB)
 
 
@@ -661,4 +661,85 @@ async def test_presence_migration_keeps_sessions_unchecked_and_rolls_back(migrat
         count = (await conn.execute(text("SELECT count(*) FROM queue_sessions"))).scalar_one()
     assert not {"presence_check", "presence_interval"} & set(columns)
     assert count == 1
+    await alembic_async("upgrade", "head")
+
+
+@pytest.mark.asyncio
+async def test_lottery_seed_migration_leaves_old_sessions_without_a_proof_and_rolls_back(
+    migration_engine,
+):
+    await alembic_async("upgrade", "b1c2d3e4f5a6")
+    async with migration_engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO users (id, username, password_hash) VALUES ('u1', 't', 'x')")
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO queue_sessions (id, teacher_id, title, code, status, next_ticket,"
+                " avg_service_seconds, created_at) VALUES ('s1', 'u1', 'Lab', 'ABC234', 'open',"
+                " 3, 300, now())"
+            )
+        )
+
+    await alembic_async("upgrade", "c2d3e4f5a6b7")
+    async with migration_engine.connect() as conn:
+        seed = (await conn.execute(text("SELECT lottery_seed FROM queue_sessions"))).scalar_one()
+    assert seed is None
+
+    await alembic_async("downgrade", "b1c2d3e4f5a6")
+    async with migration_engine.connect() as conn:
+        columns = (
+            (
+                await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns"
+                        " WHERE table_name = 'queue_sessions'"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert "lottery_seed" not in columns
+    await alembic_async("upgrade", "head")
+
+
+@pytest.mark.asyncio
+async def test_push_subscriptions_go_with_their_entry_and_the_table_rolls_back(migration_engine):
+    await alembic_async("upgrade", "d3e4f5a6b7c8")
+    async with migration_engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO users (id, username, password_hash) VALUES ('u1', 't', 'x')")
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO queue_sessions (id, teacher_id, title, code, status, next_ticket,"
+                " avg_service_seconds, created_at) VALUES ('s1', 'u1', 'Lab', 'ABC234', 'open',"
+                " 2, 300, now())"
+            )
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO entries (id, session_id, name, token_hash, ticket, sort_order,"
+                " status, joined_at) VALUES ('e1', 's1', 'N', :th, 1, 1, 'waiting', now())"
+            ),
+            {"th": "1" * 16},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO push_subscriptions (id, entry_id, endpoint, p256dh, auth,"
+                " created_at) VALUES ('p1', 'e1', 'https://push.example.org/1', 'k', 'a', now())"
+            )
+        )
+        with pytest.raises(Exception, match="ck_push_last_kind"):
+            async with conn.begin_nested():
+                await conn.execute(text("UPDATE push_subscriptions SET last_kind = 'other'"))
+        await conn.execute(text("DELETE FROM entries WHERE id = 'e1'"))
+        left = (await conn.execute(text("SELECT count(*) FROM push_subscriptions"))).scalar_one()
+    assert left == 0
+
+    await alembic_async("downgrade", "c2d3e4f5a6b7")
+    async with migration_engine.connect() as conn:
+        exists = (await conn.execute(text("SELECT to_regclass('push_subscriptions')"))).scalar_one()
+    assert exists is None
     await alembic_async("upgrade", "head")

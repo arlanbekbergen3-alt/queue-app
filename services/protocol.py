@@ -595,9 +595,15 @@ class ProtocolService:
         return await self._submission_out(submission, await self.repo.submission_ticket(submission))
 
     async def complete(
-        self, teacher_id: str, submission_id: str, data: GradesIn | None
+        self,
+        teacher_id: str,
+        submission_id: str,
+        data: GradesIn | None,
+        request_key: str | None = None,
     ) -> SubmissionOut:
         submission, session = await self._locked(teacher_id, submission_id)
+        if request_key and await self.repo.audit_key_used(submission.id, request_key):
+            return await self._replayed(submission)
         if submission.status == SubmissionStatus.COMPLETED:
             raise ConflictError("The submission is already completed", code="already_completed")
         if submission.status != SubmissionStatus.IN_PROGRESS:
@@ -651,6 +657,7 @@ class ProtocolService:
                 old_value=None,
                 new_value=str(score.points),
                 occurred_at=now,
+                request_key=request_key,
             )
         self.repo.add_audit(
             submission_id=submission.id,
@@ -660,6 +667,7 @@ class ProtocolService:
             old_value=None,
             new_value=submission.comment,
             occurred_at=now,
+            request_key=request_key,
         )
         entry = await self.queue_repo.get_entry(session.id, submission.entry_id)
         if (
@@ -677,6 +685,7 @@ class ProtocolService:
                 old_value="0",
                 new_value=str(submission.bonus_points),
                 occurred_at=now,
+                request_key=request_key,
             )
         if entry is not None and entry.status == EntryStatus.CALLED:
             await mark_entry_done(self.queue_repo, session, entry)
@@ -693,10 +702,7 @@ class ProtocolService:
     ) -> SubmissionOut:
         submission, session = await self._locked(teacher_id, submission_id)
         if request_key and await self.repo.audit_key_used(submission.id, request_key):
-            await self.db.commit()
-            return await self._submission_out(
-                submission, await self.repo.submission_ticket(submission)
-            )
+            return await self._replayed(submission)
         if submission.status != SubmissionStatus.COMPLETED:
             raise ConflictError(
                 "Only a completed submission can be corrected", code="not_completed"
@@ -750,9 +756,15 @@ class ProtocolService:
         return await self._submission_out(submission, await self.repo.submission_ticket(submission))
 
     async def remove_bonus(
-        self, teacher_id: str, submission_id: str, data: BonusRemoveIn
+        self,
+        teacher_id: str,
+        submission_id: str,
+        data: BonusRemoveIn,
+        request_key: str | None = None,
     ) -> SubmissionOut:
         submission, session = await self._locked(teacher_id, submission_id)
+        if request_key and await self.repo.audit_key_used(submission.id, request_key):
+            return await self._replayed(submission)
         if submission.bonus_points <= 0:
             raise ConflictError("У этой сдачи нет бонуса", code="no_bonus")
         old = submission.bonus_points
@@ -765,9 +777,15 @@ class ProtocolService:
             old_value=str(old),
             new_value="0",
             reason=data.reason,
+            request_key=request_key,
         )
         await self.db.commit()
         notify_changed(session.code)
+        return await self._submission_out(submission, await self.repo.submission_ticket(submission))
+
+    async def _replayed(self, submission: SubmissionORM) -> SubmissionOut:
+        # The action with this key is already saved: release the row lock, answer as before.
+        await self.db.commit()
         return await self._submission_out(submission, await self.repo.submission_ticket(submission))
 
     async def audit(self, teacher_id: str, submission_id: str) -> list[AuditOut]:

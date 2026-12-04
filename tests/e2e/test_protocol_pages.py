@@ -138,7 +138,7 @@ def test_ai_draft_shows_a_clear_message_when_the_model_server_is_unreachable(
     teacher, assignment = prepare(api, open_session)
     login_as(page, teacher)
     page.goto("/protocol")
-    page.get_by_role("button", name="Открыть").first.click()
+    page.locator("#assignments").get_by_role("button", name="Открыть").first.click()
     expect(page.locator("#ai-badge")).to_contain_text("модель:", timeout=SLOW)
     page.fill("#ai-source", "Лабораторная работа: реализовать очередь на сдачу с блокировками.")
     page.click("#ai-start")
@@ -210,7 +210,7 @@ def test_ai_draft_survives_a_failed_status_poll_and_shows_the_counter(
     teacher, _ = prepare(api, open_session)
     login_as(page, teacher)
     page.goto("/protocol")
-    page.get_by_role("button", name="Открыть").first.click()
+    page.locator("#assignments").get_by_role("button", name="Открыть").first.click()
     expect(page.locator("#ai-badge")).to_contain_text("модель:", timeout=SLOW)
     text = "Лабораторная работа: реализовать очередь на сдачу с блокировками."
     page.fill("#ai-source", text)

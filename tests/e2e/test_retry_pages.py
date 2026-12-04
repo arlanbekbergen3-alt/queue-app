@@ -189,3 +189,40 @@ def test_the_teacher_can_reopen_a_closed_session_and_the_grading_comes_back(
     expect(page.locator("#reopen-btn")).to_be_hidden()
     expect(page.locator("#work-who")).to_contain_text("Ирина Котова", timeout=SLOW)
     ctx.close()
+
+
+def test_the_spaces_page_retries_a_busy_read_with_the_shared_helper(
+    page: Page, live_server, open_session
+):
+    teacher = open_session("Группы")
+    login_as(page, teacher)
+    calls = fail_first(page, "**/api/v1/spaces", 503, "overloaded", "1")
+    page.goto("/spaces")
+    expect(page.locator("#retry-note")).to_contain_text("повторяем через", timeout=SLOW)
+    expect(page.locator("#retry-note")).to_be_hidden(timeout=SLOW)
+    page.fill("#s-name", "Сети, 3 курс")
+    page.click("#s-create")
+    expect(page.locator("#c-name")).to_have_text("Сети, 3 курс", timeout=SLOW)
+    assert calls["count"] >= 2
+
+
+def test_the_spaces_page_does_not_repeat_a_failed_write_and_shows_the_wait(
+    page: Page, live_server, open_session
+):
+    teacher = open_session("Группы")
+    login_as(page, teacher)
+    page.goto("/spaces")
+    calls = {"count": 0}
+
+    def handler(route):
+        if route.request.method == "POST":
+            calls["count"] += 1
+            reject(route, 503, "database_unavailable", "3")
+        else:
+            route.continue_()
+
+    page.route("**/api/v1/spaces", handler)
+    page.fill("#s-name", "Сети, 3 курс")
+    page.click("#s-create")
+    expect(page.locator("#list-err")).to_contain_text("(через 3 с)", timeout=SLOW)
+    assert calls["count"] == 1

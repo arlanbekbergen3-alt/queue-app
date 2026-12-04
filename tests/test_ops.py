@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import text, update
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from core.config import Settings, settings
 from core.events import add_listener
@@ -120,6 +120,30 @@ async def test_database_connection_errors_become_503_with_retry_after(client, mo
     assert "connection refused" not in response.text
 
 
+@pytest.mark.asyncio
+async def test_a_connection_lost_mid_request_is_503_and_other_driver_errors_stay_500(
+    client, monkeypatch
+):
+    async def lost(self, code):
+        raise DBAPIError(
+            "SELECT 1", {}, Exception("connection was closed"), connection_invalidated=True
+        )
+
+    monkeypatch.setattr(QueueService, "public_info", lost)
+    response = await client.get(f"{API}/ABCDEF")
+    assert response.status_code == 503
+    assert response.json()["code"] == "database_unavailable"
+    assert int(response.headers["Retry-After"]) >= 1
+
+    async def broken(self, code):
+        raise DBAPIError("SELECT 1", {}, Exception("syntax error"))
+
+    monkeypatch.setattr(QueueService, "public_info", broken)
+    response = await client.get(f"{API}/ABCDEF")
+    assert response.status_code == 500
+    assert response.json()["code"] == "internal_error"
+
+
 def test_json_log_lines_carry_the_request_id():
     token = request_id_var.set("log-req-7")
     try:
@@ -193,11 +217,20 @@ def test_valid_settings_load_with_safe_defaults():
         {"LOG_FORMAT": "xml"},
         {"LOG_LEVEL": "LOUD"},
         {"RATE_LIMIT_IP_PER_MINUTE": -1},
+        {"WEB_WORKERS": 2},
+        {"WEB_WORKERS": 2, "LIVE_BUS": "postgres", "AI_ENABLED": True},
+        {"WEB_WORKERS": 0},
+        {"LIVE_BUS": "redis"},
     ],
 )
 def test_invalid_settings_stop_the_application_at_startup(overrides):
     with pytest.raises(ValidationError):
         build(**overrides)
+
+
+def test_several_workers_are_accepted_with_the_postgres_bus_and_ai_off():
+    config = build(WEB_WORKERS=3, LIVE_BUS="postgres")
+    assert (config.WEB_WORKERS, config.LIVE_BUS, config.AI_ENABLED) == (3, "postgres", False)
 
 
 def test_missing_required_settings_are_reported(monkeypatch):

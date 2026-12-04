@@ -8,7 +8,7 @@ from services.analytics import AnalyticsOut, AnalyticsService
 router = APIRouter(tags=["Analytics"])
 
 
-def get_analytics_service(db: DbSession) -> AnalyticsService:
+async def get_analytics_service(db: DbSession) -> AnalyticsService:
     return AnalyticsService(db)
 
 

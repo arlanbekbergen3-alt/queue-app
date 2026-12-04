@@ -70,6 +70,8 @@
   #projector { position:fixed; inset:0; background:#fff; color:#111; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:16px; text-align:center; }
   #projector .qr { max-width:min(80vw, 62vh); padding:0; }
   #projector .bigcode { color:#111; }
+  #undo-bar { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:55; display:flex; align-items:center; gap:12px; padding:10px 12px 10px 16px; border-radius:12px; background:var(--text); color:var(--bg); box-shadow:0 8px 24px rgba(0,0,0,.25); max-width:calc(100vw - 24px); }
+  #undo-bar button { width:auto; margin:0; min-height:40px; padding:8px 14px; }
   #help-overlay { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:60; display:flex; align-items:center; justify-content:center; padding:16px; }
   #help-overlay .card { max-width:420px; width:100%; margin:0; }
   kbd { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:1px 7px; font:inherit; font-size:14px; font-weight:700; }
@@ -236,6 +238,8 @@
           </details>
           <div class="actions" style="margin-top:8px">
             <button class="ghost" id="projector-btn">Показать для проектора</button>
+            <button class="ghost" id="board-btn" title="Отдельное окно с номерами: кто сдаёт и кто следующий. Перетащите его на проектор">Табло очереди</button>
+            <button class="ghost" id="summary-btn" title="Кто сдал, сколько это заняло и кому прийти ещё раз. Можно распечатать">Итоги занятия</button>
             <button class="ghost" id="help-btn" title="Горячие клавиши: N вызвать следующего, Enter завершить сдачу" aria-label="Горячие клавиши">? Клавиши</button>
           </div>
         </div>
@@ -323,12 +327,14 @@
   <div style="color:#555">Esc или щелчок: закрыть</div>
 </div>
 
+<div id="undo-bar" class="hidden" role="status"><span id="undo-text"></span><button id="undo-btn" class="ghost">Отменить</button></div>
 <div id="help-overlay" class="hidden">
   <div class="card">
     <h2>Горячие клавиши</h2>
     <p><kbd>N</kbd> вызвать следующего</p>
     <p><kbd>0</kbd>…<kbd>9</kbd> поставить балл активному критерию и перейти к следующему</p>
     <p><kbd>Enter</kbd> завершить сдачу</p>
+    <p><kbd>Ctrl</kbd>+<kbd>Z</kbd> отменить последний вызов, «Сдал» или пропуск (10 секунд)</p>
     <p><kbd>?</kbd> эта справка, <kbd>Esc</kbd> закрыть</p>
     <p class="muted">Клавиши не работают, пока курсор в поле ввода.</p>
     <button class="full" id="help-close">Понятно</button>
@@ -340,6 +346,9 @@ const API = "/api/v1";
 const TOKEN_KEY = "queue-teacher-token";
 const POLL_MS = 3000;
 const MESSAGES = {
+  undo_stale: "Это действие уже нельзя отменить: со студентом что-то произошло после него",
+  undo_expired: "Время на отмену вышло",
+  undo_graded: "Сдача уже оценена: исправьте её через правку протокола",
   invalid_credentials: "Неверный логин или пароль",
   invalid_invite_code: "Неверный код приглашения",
   username_taken: "Этот логин уже занят",
@@ -453,27 +462,6 @@ async function readEvents(url, headers, signal, onEvent, onActivity) {
   }
 }
 
-const RETRY_ATTEMPTS = 4;
-const RETRY_NOW_MAX_S = 15;
-const RETRY_LIMIT_MAX_S = 65;
-function retryDelaySeconds(response) {
-  const header = Number(response.headers.get("Retry-After"));
-  const wait = Number.isFinite(header) && header > 0 ? header : 2;
-  const longest = response.status === 429 ? RETRY_LIMIT_MAX_S : RETRY_NOW_MAX_S;
-  return wait > longest ? null : wait + Math.random() * 1.5;
-}
-async function waitWithNote(seconds) {
-  const note = $("retry-note");
-  const until = Date.now() + seconds * 1000;
-  for (;;) {
-    const left = Math.ceil((until - Date.now()) / 1000);
-    if (left <= 0) break;
-    note.textContent = "Сервер занят, повторяем через " + left + " с…";
-    note.classList.remove("hidden");
-    await new Promise((resolve) => setTimeout(resolve, Math.min(1000, Math.max(50, until - Date.now()))));
-  }
-  note.classList.add("hidden");
-}
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body) headers["Content-Type"] = "application/json";
@@ -615,6 +603,7 @@ async function startLive() {
 
 function showAuth() {
   stopLive();
+  hideUndo();
   clearTimeout(timer);
   current = null;
   $("auth-view").classList.remove("hidden");
@@ -850,13 +839,24 @@ function openProjector() {
   try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch {}
 }
 
+function openBoard() {
+  if (!current) return;
+  // Same-origin window.open copies sessionStorage, so the board gets the teacher token.
+  window.open("/board?code=" + encodeURIComponent(current), "queue-board-" + current);
+}
+
+function openSummary() {
+  if (!current) return;
+  window.open("/summary?code=" + encodeURIComponent(current), "queue-summary-" + current);
+}
+
 function closeProjector() {
   $("projector").classList.add("hidden");
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {}
 }
 
 function openSession(code, announce) {
-  if (current !== code) { stopLive(); workState.key = ""; }
+  if (current !== code) { stopLive(); workState.key = ""; hideUndo(); }
   current = code;
   $("queue-card").classList.remove("hidden");
   $("start-panel").open = false;
@@ -1132,7 +1132,7 @@ async function finishWork() {
   work.finishing = true;
   try {
     if (!work.submission) {
-      await request("/sessions/" + current + "/entries/" + work.entry.id + "/done", { method: "POST" });
+      offerUndo(await request("/sessions/" + current + "/entries/" + work.entry.id + "/done", { method: "POST" }), "done");
     } else {
       const scores = work.criteria.filter((c) => work.values[c.id] !== undefined).map((c) => ({ criterion_id: c.id, points: work.values[c.id], comment: work.rules.reason && isExtreme(c) ? (work.reasons[c.id] || "").trim() : "" }));
       if (scores.length < work.criteria.length) { workError("Выставьте баллы по всем критериям"); return; }
@@ -1143,7 +1143,7 @@ async function finishWork() {
         if (field) field.focus();
         return;
       }
-      await request("/submissions/" + work.submission.id + "/complete", { method: "POST", body: JSON.stringify({ scores, comment: work.comment ? work.comment.value.trim() : "" }) });
+      await request("/submissions/" + work.submission.id + "/complete", { method: "POST", headers: { "Idempotency-Key": completeKey(work.submission.id) }, body: JSON.stringify({ scores, comment: work.comment ? work.comment.value.trim() : "" }) });
     }
     work.key = "";
     await refresh();
@@ -1157,7 +1157,7 @@ async function finishWork() {
 async function skipWork() {
   if (!work.entry) return;
   try {
-    await request("/sessions/" + current + "/entries/" + work.entry.id + "/skip", { method: "POST" });
+    offerUndo(await request("/sessions/" + current + "/entries/" + work.entry.id + "/skip", { method: "POST" }), "skip");
     work.key = "";
     await refresh();
   } catch (error) {
@@ -1257,9 +1257,10 @@ async function updateWork(queue) {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
   const target = event.target;
   const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+  if ((event.ctrlKey || event.metaKey) && event.code === "KeyZ" && !typing && undoState) { event.preventDefault(); undoLast(); return; }
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === "Escape") { closeProjector(); $("help-overlay").classList.add("hidden"); return; }
   if (typing || !current || $("app-view").classList.contains("hidden")) return;
   if (event.key === "?") { $("help-overlay").classList.toggle("hidden"); event.preventDefault(); return; }
@@ -1345,9 +1346,53 @@ async function showLotteryLog() {
   }
 }
 
+// Undo of the last call, finish or skip (DECISIONS.md, item 55): a bar with a countdown for
+// UNDO_SECONDS; the server accepts it a little longer, so a slow network does not lose it.
+const UNDO_SECONDS = 10;
+const UNDO_LABELS = { call: "Вызван", done: "Сдал", skip: "Пропущен" };
+let undoState = null;
+function hideUndo() {
+  if (undoState) clearInterval(undoState.timer);
+  undoState = null;
+  $("undo-bar").classList.add("hidden");
+}
+function offerUndo(entry, action) {
+  if (!entry || !entry.id) return;
+  hideUndo();
+  const state = { id: entry.id, action, session: current, left: UNDO_SECONDS, timer: 0 };
+  const paint = () => {
+    $("undo-text").textContent = UNDO_LABELS[action] + " № " + entry.ticket;
+    $("undo-btn").textContent = "Отменить (" + state.left + ")";
+  };
+  paint();
+  state.timer = setInterval(() => {
+    state.left -= 1;
+    if (state.left <= 0) hideUndo(); else paint();
+  }, 1000);
+  undoState = state;
+  $("undo-bar").classList.remove("hidden");
+}
+async function undoLast() {
+  const state = undoState;
+  if (!state || state.session !== current) return;
+  hideUndo();
+  try {
+    await request("/sessions/" + current + "/entries/" + state.id + "/undo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: state.action }),
+    });
+    work.key = "";
+  } catch (error) {
+    showActionError(error.message);
+  }
+  await refresh();
+}
+
 async function entryAction(id, action) {
   try {
-    await request("/sessions/" + current + "/entries/" + id + "/" + action, { method: "POST" });
+    const entry = await request("/sessions/" + current + "/entries/" + id + "/" + action, { method: "POST" });
+    if (action === "done" || action === "skip") offerUndo(entry, action);
     await refresh();
   } catch (error) {
     showActionError(error.message);
@@ -1358,7 +1403,7 @@ async function entryAction(id, action) {
 async function callNext() {
   $("next-btn").disabled = true;
   try {
-    await request("/sessions/" + current + "/next", { method: "POST" });
+    offerUndo(await request("/sessions/" + current + "/next", { method: "POST" }), "call");
   } catch (error) {
     showActionError(error.message);
   }
@@ -1406,6 +1451,7 @@ $("tab-register").addEventListener("click", () => setAuthMode(true));
 $("auth-btn").addEventListener("click", authenticate);
 $("create-btn").addEventListener("click", createSession);
 $("next-btn").addEventListener("click", callNext);
+$("undo-btn").addEventListener("click", undoLast);
 $("close-btn").addEventListener("click", closeSession);
 $("reopen-btn").addEventListener("click", reopenSession);
 $("registration-btn").addEventListener("click", toggleRegistration);
@@ -1417,6 +1463,8 @@ $("start-panel").addEventListener("toggle", renderJoin);
 $("copy-link").addEventListener("click", copyLink);
 $("live-names").addEventListener("change", saveNames);
 $("projector-btn").addEventListener("click", openProjector);
+$("board-btn").addEventListener("click", openBoard);
+$("summary-btn").addEventListener("click", openSummary);
 $("projector").addEventListener("click", closeProjector);
 $("help-btn").addEventListener("click", () => $("help-overlay").classList.remove("hidden"));
 $("help-close").addEventListener("click", () => $("help-overlay").classList.add("hidden"));

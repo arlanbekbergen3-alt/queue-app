@@ -10,6 +10,7 @@ from models.protocol import (
     SubmissionORM,
     SubmissionQuestionORM,
 )
+from models.push import PushSubscriptionORM
 from models.queue_session import QueueSessionORM
 from models.roster import RosterEntryORM
 from models.space import (
@@ -31,6 +32,7 @@ __all__ = [
     "PublicationCriterionORM",
     "PublicationORM",
     "PublicationQuestionORM",
+    "PushSubscriptionORM",
     "SpaceMemberORM",
     "SubjectSpaceORM",
     "QueueSessionORM",

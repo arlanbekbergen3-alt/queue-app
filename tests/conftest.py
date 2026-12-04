@@ -20,6 +20,7 @@ from services import entry_index, presence
 from services.ai_drafts import runtime as ai_runtime
 from services.auth import login_guard
 from services.live import gateway
+from services.push import dispatcher as push_dispatcher
 
 API = "/api/v1"
 
@@ -57,6 +58,7 @@ async def override_get_db():
 
 app.dependency_overrides[get_db] = override_get_db
 gateway.session_factory = TestingSessionLocal
+push_dispatcher.session_factory = TestingSessionLocal
 ai_runtime.session_factory = TestingSessionLocal
 
 

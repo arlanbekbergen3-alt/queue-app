@@ -17,11 +17,13 @@ from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
 from core.config import settings  # noqa: E402
+from services.webpush import generate_keys  # noqa: E402
 from tests.conftest import RUN_SUFFIX, TEST_DATABASE_URL  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOTS = ROOT / "docs" / "screenshots"
 E2E_DB = f"queue_e2e_{RUN_SUFFIX}"
+E2E_VAPID = generate_keys()
 E2E_URL = TEST_DATABASE_URL.set(database=E2E_DB)
 
 
@@ -72,6 +74,8 @@ def live_server():
         "AI_ENABLED": "true",
         "OLLAMA_URL": "http://127.0.0.1:9",
         "AI_TIMEOUT_SECONDS": "5",
+        "VAPID_PRIVATE_KEY": E2E_VAPID[0],
+        "VAPID_PUBLIC_KEY": E2E_VAPID[1],
     }
     subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],

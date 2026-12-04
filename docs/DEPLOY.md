@@ -31,6 +31,8 @@ curl -s https://ваш.домен/ready                        # {"status":"read
 
 Миграции применяются при старте `web`. По умолчанию процесс **один**. Несколько процессов внутри контейнера: `WEB_WORKERS=2` и `LIVE_BUS=postgres` в `.env` (живые обновления пойдут через `LISTEN/NOTIFY`, приложение без `LIVE_BUS=postgres` или с `AI_ENABLED=true` не запустится). Каждый процесс открывает `DB_POOL_SIZE` соединений и ещё одно для канала: `WEB_WORKERS × (DB_POOL_SIZE + 1)` должно быть заметно меньше `max_connections=40`. Лимиты частоты, блокировки подбора пароля и кода присутствия и `/metrics` считаются в каждом процессе отдельно. Несколько реплик контейнера не проверялись (`docs/DECISIONS.md`, п. 4, 54).
 
+Push-уведомления студентам (необязательно): `docker compose -f docker-compose.prod.yml run --rm web python -m services.webpush` печатает пару ключей; впишите `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` и свой `VAPID_SUBJECT` (`mailto:` или `https://`) в `.env` и перезапустите `web`. Ключи не меняйте без нужды: старые подписки браузеров с новым ключом не работают. Нужен HTTPS (`docs/DECISIONS.md`, п. 56).
+
 Что сделано для безопасности в `docker-compose.prod.yml` и `Dockerfile` (проверено):
 
 - процесс в контейнере работает под пользователем `app` (uid 10001, без оболочки), код принадлежит root и ему недоступен для записи, корневая ФС только для чтения (запись только в `/tmp` в памяти), `cap_drop: ALL`, `no-new-privileges`;

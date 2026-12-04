@@ -107,6 +107,7 @@ stateDiagram-v2
 | `POST /sessions/{code}/next` | преподаватель | вызвать следующего |
 | `POST /sessions/{code}/entries/{id}/undo` | преподаватель | отменить вызов, «Сдал» или пропуск в течение 20 с |
 | `GET /sessions/{code}/summary` | преподаватель | итоги занятия |
+| `GET /push/key`, `PUT/DELETE /sessions/{code}/push` | студент (`X-Entry-Token`) | push-уведомления «Вы следующий», «Вас вызвали»; выключены без `VAPID_*` |
 | `GET /sessions/{code}/lottery` | публичный | отпечаток зерна жеребьёвки, после розыгрыша зерно и порядок |
 | `POST /sessions/{code}/entries/{id}/done\|skip\|requeue\|promote` | преподаватель | сдал, пропустить, вернуть в конец, вперёд |
 | `POST /sessions/{code}/close` | преподаватель | закрыть сессию |

@@ -107,6 +107,8 @@
     </details>
     <label class="check" id="sound-row" style="margin-top:14px" for="sound-on"><input type="checkbox" id="sound-on"> Звук, когда подходит очередь</label>
     <div class="muted small hidden" id="sound-locked">Коснитесь страницы, чтобы браузер разрешил звук.</div>
+    <label class="check hidden" id="push-row" for="push-on"><input type="checkbox" id="push-on"> Уведомление, даже если браузер свёрнут</label>
+    <div class="muted small hidden" id="push-note"></div>
     <div id="priority-box" class="hidden">
       <div class="row"><span class="muted">Готовность</span><strong id="ready-state">Ещё готовлюсь</strong></div>
       <button class="ghost hidden" id="readynow-btn">Готов сдать сразу</button>
@@ -194,13 +196,16 @@ const alerts = (() => {
   let repeatTimer = null;
   let current = "";
   const soundOn = () => { try { return localStorage.getItem(SOUND_KEY) !== "off"; } catch { return true; } };
+  // unlock runs on pointerdown. Hiding the hint at once would move everything below it
+  // before the finger is lifted, and the tap would land on another element: wait it out.
+  const showLockLater = () => setTimeout(showLock, 500);
   function unlock() {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!ctx && Ctx) ctx = new Ctx();
-      if (ctx && ctx.state === "suspended") ctx.resume().then(showLock, showLock);
+      if (ctx && ctx.state === "suspended") ctx.resume().then(showLockLater, showLockLater);
     } catch {}
-    showLock();
+    showLockLater();
   }
   function showLock() {
     const locked = soundOn() && (!ctx || ctx.state !== "running");
@@ -654,6 +659,7 @@ function render(entry) {
     alerted = alertKey;
   }
   $("sound-row").classList.toggle("hidden", !active);
+  showPush(active);
   $("sound-on").checked = alerts.soundOn();
   alerts.showLock();
   showLotteryProof(entry);
@@ -711,6 +717,95 @@ async function showLotteryProof(entry) {
   }
   $("lottery-text").textContent = "Отпечаток зерна жеребьёвки:";
   $("lottery-check").textContent = await lotteryVerdict(proof, remembered);
+}
+
+// Push notifications (DECISIONS.md, item 56). Off unless the server has VAPID keys and the
+// browser supports push; the choice is remembered and re-applied to the next entry.
+const PUSH_KEY = "queue-push";
+let pushInfo = null;
+let pushSynced = "";
+let pushBusy = false;
+let pushShown = "";
+const pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+function pushWanted() {
+  try { return localStorage.getItem(PUSH_KEY) === "1"; } catch { return false; }
+}
+function pushNote(text) {
+  $("push-note").textContent = text || "";
+  $("push-note").classList.toggle("hidden", !text);
+}
+function keyBytes(base64url) {
+  const raw = atob(base64url.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - base64url.length % 4) % 4));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+async function pushSubscription() {
+  const registration = await navigator.serviceWorker.ready;
+  return (await registration.pushManager.getSubscription())
+    || registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushInfo.public_key) });
+}
+async function sendSubscription() {
+  const subscription = (await pushSubscription()).toJSON();
+  await request("/" + encodeURIComponent(state.code) + "/push", {
+    method: "PUT",
+    idempotent: true,
+    headers: { "Content-Type": "application/json", "X-Entry-Token": state.token },
+    body: JSON.stringify({ endpoint: subscription.endpoint, keys: subscription.keys }),
+  });
+}
+async function showPush(active) {
+  const row = $("push-row");
+  if (!pushSupported || !active || !state) { row.classList.add("hidden"); return; }
+  if (pushInfo === null) {
+    pushInfo = fetch("/api/v1/push/key").then((r) => r.json()).catch(() => ({ enabled: false }));
+  }
+  pushInfo = await pushInfo;
+  if (!pushInfo.enabled) { row.classList.add("hidden"); return; }
+  row.classList.remove("hidden");
+  // The box is set once per entry: renders come every few seconds and must not undo a click.
+  const key = state.code + ":" + state.token;
+  if (pushBusy || pushShown === key) return;
+  pushShown = key;
+  $("push-on").checked = pushWanted() && Notification.permission === "granted";
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) && !matchMedia("(display-mode: standalone)").matches && navigator.standalone !== true;
+  if (ios && !$("push-on").checked) pushNote("На iPhone уведомления приходят, только если открыть очередь с экрана «Домой».");
+  if ($("push-on").checked && pushSynced !== key) {
+    pushSynced = key;
+    try { await sendSubscription(); } catch { pushSynced = ""; }
+  }
+}
+async function togglePush(event) {
+  const on = event.target.checked;
+  pushNote("");
+  pushBusy = true;
+  try {
+    if (on) {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        event.target.checked = false;
+        pushNote("Браузер запретил уведомления. Разрешите их в настройках сайта и включите снова.");
+        return;
+      }
+      await sendSubscription();
+      pushSynced = state.code + ":" + state.token;
+      pushNote("Включено: придёт уведомление, когда вы будете следующим и когда вас вызовут.");
+    } else {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      await request("/" + encodeURIComponent(state.code) + "/push", {
+        method: "DELETE",
+        idempotent: true,
+        headers: { "Content-Type": "application/json", "X-Entry-Token": state.token },
+        body: JSON.stringify({ endpoint: subscription ? subscription.endpoint : null }),
+      });
+      pushSynced = "";
+    }
+    try { localStorage.setItem(PUSH_KEY, on ? "1" : "0"); } catch {}
+  } catch (error) {
+    event.target.checked = !on;
+    pushNote(error.message || "Не удалось включить уведомления");
+  } finally {
+    pushBusy = false;
+  }
 }
 
 let resultLoaded = false;
@@ -939,6 +1034,7 @@ document.addEventListener("visibilitychange", () => {
 });
 document.addEventListener("pointerdown", alerts.unlock, { passive: true });
 $("sound-on").addEventListener("change", (e) => alerts.setSound(e.target.checked));
+$("push-on").addEventListener("change", togglePush);
 for (const id of ["code", "name"]) {
   $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
 }

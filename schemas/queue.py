@@ -93,6 +93,25 @@ class SummaryOut(BaseModel):
     grades: SummaryGradesOut | None
 
 
+class PushKeysIn(BaseModel):
+    p256dh: str = Field(min_length=80, max_length=100)
+    auth: str = Field(min_length=16, max_length=40)
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(min_length=12, max_length=1000)
+    keys: PushKeysIn
+
+
+class PushUnsubscribeIn(BaseModel):
+    endpoint: str | None = Field(default=None, max_length=1000)
+
+
+class PushKeyOut(BaseModel):
+    enabled: bool
+    public_key: str | None = None
+
+
 class UndoIn(BaseModel):
     action: Literal["call", "done", "skip"]
 

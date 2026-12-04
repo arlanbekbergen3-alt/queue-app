@@ -34,6 +34,7 @@ from routers.history import router as history_router
 from routers.live import router as live_router
 from routers.practice import router as practice_router
 from routers.protocol import router as protocol_router
+from routers.push import router as push_router
 from routers.qr import router as qr_router
 from routers.roster import router as roster_router
 from routers.sessions import router as sessions_router
@@ -43,6 +44,7 @@ from services.ai_drafts import runtime as ai_runtime
 from services.live import hub, live_bus
 from services.maintenance import reaper_loop
 from services.practice import runtime as practice_runtime
+from services.push import dispatcher as push_dispatcher
 from services.retention import retention_loop
 
 setup_logging(settings.LOG_LEVEL, settings.LOG_FORMAT)
@@ -104,6 +106,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await ai_runtime.shutdown()
         await practice_runtime.shutdown()
         await live_bus.stop()
+        await push_dispatcher.close()
         await hub.close()
         await engine.dispose()
 
@@ -130,6 +133,7 @@ app.include_router(history_router, prefix=API_V1_PREFIX)
 app.include_router(templates_router, prefix=API_V1_PREFIX)
 app.include_router(spaces_router, prefix=API_V1_PREFIX)
 app.include_router(roster_router, prefix=API_V1_PREFIX)
+app.include_router(push_router, prefix=API_V1_PREFIX)
 
 
 def _error(status: int, detail: str, code: str, headers: dict | None = None, **extra):

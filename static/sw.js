@@ -41,3 +41,36 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(networkFirst(request, url.pathname));
   }
 });
+
+// Push notifications (DECISIONS.md, item 56): the server sends "next" and "called" for the
+// entry this browser subscribed to. The payload holds no names, only the session title.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch {}
+  const called = data.kind === "called";
+  event.waitUntil(
+    self.registration.showNotification(data.title || "Очередь на сдачу", {
+      body: data.body || "",
+      tag: data.tag || "queue",
+      renotify: true,
+      requireInteraction: called,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      vibrate: called ? [300, 150, 300, 150, 600] : [200],
+      data: { url: data.url || "/" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if (new URL(client.url).pathname === "/" && "focus" in client) return client.focus();
+      }
+      return self.clients.openWindow(url);
+    })
+  );
+});

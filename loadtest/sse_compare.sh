@@ -11,7 +11,7 @@ set -u
 PREFIX="${1:?prefix}"
 ROUNDS="${ROUNDS:-2}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
-COMMON="DRIVER=sse IMAGE=${IMAGE:-ql_app:after} SESSIONS=${SESSIONS:-6} STUDENTS=${STUDENTS:-100}"
+COMMON="DRIVER=sse IMAGE=${IMAGE:-ql_app:now} SESSIONS=${SESSIONS:-6} STUDENTS=${STUDENTS:-100}"
 COMMON="$COMMON ARRIVAL_SECONDS=${ARRIVAL_SECONDS:-30} POLL_SECONDS=${POLL_SECONDS:-120}"
 WORKERS_CMD="uvicorn main:app --host 0.0.0.0 --port 8000 --workers 2"
 

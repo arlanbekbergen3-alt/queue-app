@@ -34,6 +34,7 @@ docker compose up -d --build
 | ![Бюджет времени и прогноз](docs/screenshots/teacher-budget-over.png) | ![Жеребьёвка проведена](docs/screenshots/teacher-lottery-done.png) |
 | ![Студент в пуле жеребьёвки](docs/screenshots/student-lottery-pool.png) | ![Приоритет готовности](docs/screenshots/student-ready-priority.png) |
 | ![Наборы критериев и вставка вопросов](docs/screenshots/protocol-presets-and-bulk.png) | ![Табло очереди для проектора](docs/screenshots/teacher-board.png) |
+| ![Итоги занятия](docs/screenshots/teacher-summary.png) | |
 
 ## Как это работает
 
@@ -65,7 +66,11 @@ stateDiagram-v2
 
 ### Время ожидания
 
-`ожидание = (кто впереди + вызванный сейчас) × среднее время сдачи`. Среднее стартует с 5 минут и сглаживается по фактическому времени «вызвали → сдал» (экспоненциальное сглаживание 0,3, границы 30 с … 60 мин).
+`ожидание = кто впереди × среднее время сдачи + остаток у вызванного сейчас`, где остаток = среднее минус уже прошедшее с вызова, но не меньше четверти среднего. Среднее стартует с 5 минут и сглаживается по фактическому времени «вызвали → сдал» (экспоненциальное сглаживание 0,3, границы 30 с … 60 мин). Пока сдали меньше трёх человек, страница пишет «предварительно»; между обновлениями она сама отсчитывает время (`docs/DECISIONS.md`, п. 55).
+
+### Проверка жеребьёвки
+
+Пока идёт запись, страница студента (блок «Честность жеребьёвки») и табло показывают отпечаток: первые 16 знаков `sha256` от секретного зерна. После розыгрыша `GET /api/v1/sessions/{code}/lottery` отдаёт зерно и номера при записи в выпавшем порядке, а страница студента сама проверяет, что зерно даёт тот же отпечаток и тот же порядок. Вручную: `python -c "from services.ordering import verify_lottery; print(verify_lottery('<seed>', '<commitment>', [[номера готовых], [номера остальных]]))"`. Правила расчёта: `docs/DECISIONS.md`, п. 55.
 
 ## Конкурентность и защита
 
@@ -100,12 +105,15 @@ stateDiagram-v2
 | `GET /sessions/{code}/queue` | преподаватель | активные записи |
 | `GET /sessions/{code}/queue/events` | преподаватель | поток SSE очереди |
 | `POST /sessions/{code}/next` | преподаватель | вызвать следующего |
+| `POST /sessions/{code}/entries/{id}/undo` | преподаватель | отменить вызов, «Сдал» или пропуск в течение 20 с |
+| `GET /sessions/{code}/summary` | преподаватель | итоги занятия |
+| `GET /sessions/{code}/lottery` | публичный | отпечаток зерна жеребьёвки, после розыгрыша зерно и порядок |
 | `POST /sessions/{code}/entries/{id}/done\|skip\|requeue\|promote` | преподаватель | сдал, пропустить, вернуть в конец, вперёд |
 | `POST /sessions/{code}/close` | преподаватель | закрыть сессию |
 | `POST /sessions/{code}/reopen` | преподаватель | открыть закрытую сессию снова (в течение `SESSION_REOPEN_HOURS`, возвращает сдачи, отменённые закрытием) |
 | `POST/GET /assignments`, `GET/PATCH/DELETE /assignments/{id}` | преподаватель | работы (чужие дают 404) |
 | `.../assignments/{id}/questions`, `.../criteria`, `PUT .../criteria/{id}/levels` | преподаватель | банк вопросов, критерии (баллы блокируются после первой сдачи) и описания уровней баллов |
-| `GET/PUT/DELETE /roster`, `GET /roster/names`, `GET /sessions/{code}/roster` | преподаватель; последняя публичная | списки групп и выбор студента из списка (`roster_only` в настройках сессии) |
+| `GET/PUT/DELETE /roster`, `GET /roster/names`, `GET /sessions/{code}/roster?q=` | преподаватель; последняя публичная | списки групп; студенту до пяти совпадений с введёнными буквами (`roster_only` в настройках сессии) |
 | `PUT /sessions/{code}/assignment` | преподаватель | подключить работу к сессии |
 | `GET /sessions/{code}/submissions[/current]`, `GET /submissions/{id}` | преподаватель | сдачи сессии, вопросы, баллы |
 | `PUT /submissions/{id}/grades`, `POST .../complete`, `POST .../correct`, `GET .../audit` | преподаватель | черновик оценок, завершение, правка с причиной, журнал |
@@ -153,7 +161,7 @@ alembic upgrade head && alembic check
 
 - **пик**: 300 студентов входят за 60 секунд, потом опрашивают позицию каждые 5 секунд, преподаватель вызывает следующего раз в минуту;
 - **залп**: 300 входов за 5 секунд;
-- **SSE**: то же вместо опроса (`loadtest/sse_peak.py`, k6 не держит потоки).
+- **SSE**: то же вместо опроса (`loadtest/sse_peak.py`, k6 не держит потоки); несколько групп сразу и сравнение «снимок / без снимка / два процесса»: `ROUNDS=2 bash loadtest/sse_compare.sh <метка>` (`docs/LOADTEST.md`).
 
 ```bash
 docker compose up -d postgres

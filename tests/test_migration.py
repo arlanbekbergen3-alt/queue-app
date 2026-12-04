@@ -662,3 +662,43 @@ async def test_presence_migration_keeps_sessions_unchecked_and_rolls_back(migrat
     assert not {"presence_check", "presence_interval"} & set(columns)
     assert count == 1
     await alembic_async("upgrade", "head")
+
+
+@pytest.mark.asyncio
+async def test_lottery_seed_migration_leaves_old_sessions_without_a_proof_and_rolls_back(
+    migration_engine,
+):
+    await alembic_async("upgrade", "b1c2d3e4f5a6")
+    async with migration_engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO users (id, username, password_hash) VALUES ('u1', 't', 'x')")
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO queue_sessions (id, teacher_id, title, code, status, next_ticket,"
+                " avg_service_seconds, created_at) VALUES ('s1', 'u1', 'Lab', 'ABC234', 'open',"
+                " 3, 300, now())"
+            )
+        )
+
+    await alembic_async("upgrade", "c2d3e4f5a6b7")
+    async with migration_engine.connect() as conn:
+        seed = (await conn.execute(text("SELECT lottery_seed FROM queue_sessions"))).scalar_one()
+    assert seed is None
+
+    await alembic_async("downgrade", "b1c2d3e4f5a6")
+    async with migration_engine.connect() as conn:
+        columns = (
+            (
+                await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns"
+                        " WHERE table_name = 'queue_sessions'"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert "lottery_seed" not in columns
+    await alembic_async("upgrade", "head")

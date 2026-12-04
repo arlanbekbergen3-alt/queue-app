@@ -38,6 +38,9 @@
   .row { display:flex; justify-content:space-between; gap:12px; margin-top:14px; }
   .check { display:flex; align-items:center; gap:10px; color:var(--text); font-size:16px; }
   .check input { width:auto; margin:0; }
+  #lottery-proof { margin-top:12px; }
+  #lottery-proof summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
+  .fingerprint { display:block; font-size:18px; letter-spacing:1px; margin:6px 0; word-break:break-all; }
   .roster { display:flex; flex-wrap:wrap; gap:6px; max-height:230px; overflow-y:auto; margin-top:8px; }
   .roster button { width:auto; margin:0; padding:9px 12px; min-height:44px; font-size:15px; font-weight:500; background:var(--bg); color:var(--text); border:1px solid var(--border); }
   .roster button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -88,6 +91,12 @@
     <div class="row" id="row-now"><span class="muted">Сейчас у преподавателя</span><strong id="now-serving">—</strong></div>
     <div class="row" id="row-eta"><span class="muted">Примерное ожидание</span><strong id="eta">—</strong></div>
     <div class="row"><span class="muted">Ваш номер</span><strong id="ticket">—</strong></div>
+    <details id="lottery-proof" class="hidden">
+      <summary>Честность жеребьёвки</summary>
+      <div class="muted small" id="lottery-text"></div>
+      <code class="fingerprint" id="lottery-hash"></code>
+      <div class="small" id="lottery-check"></div>
+    </details>
     <label class="check" id="sound-row" style="margin-top:14px" for="sound-on"><input type="checkbox" id="sound-on"> Звук, когда подходит очередь</label>
     <div class="muted small hidden" id="sound-locked">Коснитесь страницы, чтобы браузер разрешил звук.</div>
     <div id="priority-box" class="hidden">
@@ -618,8 +627,61 @@ function render(entry) {
   $("sound-row").classList.toggle("hidden", !active);
   $("sound-on").checked = alerts.soundOn();
   alerts.showLock();
+  showLotteryProof(entry);
   if (entry.status === "done") loadResult();
   else if (resultLoaded) { resultLoaded = false; $("result").replaceChildren(); }
+}
+
+// Verifiable lottery (DECISIONS.md, item 55): before the draw the page shows and remembers
+// the hash of the session's secret seed; after the draw it checks the published seed against
+// the remembered hash and recomputes the order from it.
+let lotteryShown = "";
+function fingerprint(hash) {
+  return hash.slice(0, 16).match(/.{4}/g).join(" ");
+}
+async function sha256(text) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+}
+async function lotteryVerdict(proof, remembered) {
+  if (!window.crypto || !crypto.subtle) return "Браузер не умеет считать SHA-256 на этой странице: проверьте вручную по инструкции (README).";
+  if (await sha256(proof.seed) !== proof.commitment) return "✗ Зерно не совпадает с отпечатком. Сообщите преподавателю.";
+  if (remembered && remembered !== proof.commitment) return "✗ Отпечаток отличается от того, что вы видели до жеребьёвки. Сообщите преподавателю.";
+  const all = proof.groups.flatMap(g => g.tickets).sort((a, b) => a - b);
+  const final = await sha256(proof.seed + ":" + all.join(","));
+  for (const group of proof.groups) {
+    const keys = new Map();
+    for (const t of group.tickets) keys.set(t, await sha256(final + ":" + t));
+    const expected = [...group.tickets].sort((a, b) => (keys.get(a) < keys.get(b) ? -1 : 1));
+    if (expected.join(",") !== group.tickets.join(",")) return "✗ Порядок не совпадает с зерном. Сообщите преподавателю.";
+  }
+  return remembered
+    ? "✓ Проверено: зерно совпадает с отпечатком, который вы видели до жеребьёвки, и порядок получен из него."
+    : "✓ Зерно совпадает с отпечатком, порядок получен из него. Отпечаток до жеребьёвки эта страница не видела.";
+}
+async function showLotteryProof(entry) {
+  const box = $("lottery-proof");
+  const key = state.code + ":" + (entry.order_mode === "lottery") + ":" + !!entry.in_pool;
+  if (key === lotteryShown) return;
+  lotteryShown = key;
+  if (entry.order_mode !== "lottery") { box.classList.add("hidden"); return; }
+  let proof;
+  try { proof = await request("/" + encodeURIComponent(state.code) + "/lottery"); } catch { lotteryShown = ""; return; }
+  if (!proof.commitment) { box.classList.add("hidden"); return; }
+  const memo = "queue-lottery:" + state.code;
+  let remembered = null;
+  try { remembered = localStorage.getItem(memo); } catch {}
+  $("lottery-hash").textContent = fingerprint(proof.commitment);
+  $("lottery-hash").title = proof.commitment;
+  box.classList.remove("hidden");
+  if (!proof.done) {
+    try { localStorage.setItem(memo, proof.commitment); } catch {}
+    $("lottery-text").textContent = "Отпечаток зерна жеребьёвки. Он зафиксирован до записи и не меняется: сравните с соседями или с табло. После жеребьёвки откроется зерно, и страница проверит порядок сама.";
+    $("lottery-check").textContent = "";
+    return;
+  }
+  $("lottery-text").textContent = "Отпечаток зерна жеребьёвки:";
+  $("lottery-check").textContent = await lotteryVerdict(proof, remembered);
 }
 
 let resultLoaded = false;

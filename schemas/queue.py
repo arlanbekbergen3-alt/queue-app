@@ -107,11 +107,24 @@ class SessionPublic(BaseModel):
     ready_bonus_points: int = 0
     ready_skip_questions: int = 0
     lottery_done: bool = False
+    lottery_commitment: str | None = None
     session_mode: str = "protocol"
     presence_check: str = "off"
     graded: bool = False
     roster_only: bool = False
     roster_available: bool = False
+
+
+class LotteryGroupOut(BaseModel):
+    group: str
+    tickets: list[int]
+
+
+class LotteryProofOut(BaseModel):
+    commitment: str | None
+    done: bool
+    seed: str | None = None
+    groups: list[LotteryGroupOut] = Field(default_factory=list)
 
 
 class PresenceIn(BaseModel):

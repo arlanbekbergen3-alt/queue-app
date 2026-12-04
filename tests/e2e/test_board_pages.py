@@ -66,3 +66,23 @@ def test_the_board_without_a_teacher_token_explains_how_to_open_it(page: Page, o
 
     expect(page.locator("#note")).to_contain_text("рабочем экране преподавателя")
     expect(page.locator("#now")).to_have_text("—")
+
+
+def test_the_board_shows_the_lottery_fingerprint_while_students_sign_up(
+    page: Page, api, open_session
+):
+    teacher = open_session("Зачёт", order_mode="lottery")
+    join(api, teacher["code"], "Анна Иванова")
+    commitment = api.get(f"/sessions/{teacher['code']}").json()["lottery_commitment"]
+    login_as(page, teacher)
+    page.goto("/teacher")
+    page.get_by_role("button", name=teacher["code"]).click()
+    with page.expect_popup() as popup:
+        page.click("#board-btn")
+    board = popup.value
+
+    expected = " ".join(commitment[i : i + 4] for i in range(0, 16, 4))
+    expect(board.locator("#lottery-hash")).to_have_text(expected, timeout=SLOW)
+    shuffled = api.post(f"/sessions/{teacher['code']}/lottery", headers=teacher["headers"])
+    assert shuffled.status_code == 200, shuffled.text
+    expect(board.locator("#lottery")).to_be_hidden(timeout=SLOW)

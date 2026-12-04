@@ -8,7 +8,17 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from services.live import hub, student_stream
-from services.ordering import banded, draw_order, is_banded, lottery_plan, unbanded
+from services.ordering import (
+    banded,
+    draw_order,
+    is_banded,
+    lottery_commitment,
+    lottery_final,
+    lottery_plan,
+    ticket_key,
+    unbanded,
+    verify_lottery,
+)
 from tests.test_live import event
 
 API = "/api/v1"
@@ -739,3 +749,90 @@ async def test_a_false_readiness_claim_costs_nothing(client, room, enter):
     _, done = await serve(client, headers, code, criterion, points=0)
     assert done["total_points"] == 0 and done["max_points"] == 10
     assert done["bonus_points"] == 2
+
+
+def test_a_seeded_draw_is_repeatable_and_checks_out_but_a_swapped_order_does_not():
+    seed = "ab" * 32
+    tickets = {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5}
+    drawn, _ = lottery_plan([["a", "b"], ["c", "d", "e"]], [], seed=seed, tickets=tickets)
+    again, _ = lottery_plan([["a", "b"], ["c", "d", "e"]], [], seed=seed, tickets=tickets)
+    groups = [[tickets[i] for i in g] for g in drawn]
+    final = lottery_final(seed, [1, 2, 3, 4, 5])
+
+    assert drawn == again
+    assert groups[1] == sorted([3, 4, 5], key=lambda t: ticket_key(final, t))
+    assert verify_lottery(seed, lottery_commitment(seed), groups)
+    assert not verify_lottery(seed, lottery_commitment(seed), [groups[0], groups[1][::-1]])
+    assert not verify_lottery("cd" * 32, lottery_commitment(seed), groups)
+
+
+def test_a_late_participant_changes_the_draw_so_the_seed_alone_does_not_fix_a_place():
+    seed = "0f" * 32
+    assert lottery_final(seed, [1, 2, 3]) != lottery_final(seed, [1, 2, 3, 4])
+    assert lottery_final(seed, [3, 1, 2]) == lottery_final(seed, [1, 2, 3])
+
+
+@pytest.mark.asyncio
+async def test_the_hash_is_shown_before_the_draw_and_the_seed_proves_the_order_after(
+    client, room, enter
+):
+    headers, code = await room("om_proof", order_mode="lottery", ready_priority=True)
+    for i in range(3):
+        await enter(code, f"Готов {i}", ready_now=True)
+    for i in range(5):
+        await enter(code, f"Ждёт {i}")
+    info = (await client.get(f"{S}/{code}")).json()
+    before = (await client.get(f"{S}/{code}/lottery")).json()
+
+    assert len(info["lottery_commitment"]) == 64
+    assert before == {
+        "commitment": info["lottery_commitment"],
+        "done": False,
+        "seed": None,
+        "groups": [],
+    }
+
+    await shuffle(client, headers, code)
+    proof = (await client.get(f"{S}/{code}/lottery")).json()
+    groups = [g["tickets"] for g in proof["groups"]]
+
+    assert proof["done"] is True and proof["commitment"] == info["lottery_commitment"]
+    assert [g["group"] for g in proof["groups"]] == ["ready", "rest"]
+    assert sorted(groups[0]) == [1, 2, 3] and sorted(groups[1]) == [4, 5, 6, 7, 8]
+    assert verify_lottery(proof["seed"], proof["commitment"], groups)
+    log = (await client.get(f"{S}/{code}/events-log", headers=headers)).json()
+    assert [e["details"]["join_tickets"] for e in log] == groups
+
+
+@pytest.mark.asyncio
+async def test_queue_order_follows_the_seed(client, room, enter):
+    headers, code = await room("om_proof_order", order_mode="lottery")
+    for i in range(6):
+        await enter(code, f"С{i}")
+    joined = await tickets(client, headers, code)
+    await shuffle(client, headers, code)
+    proof = (await client.get(f"{S}/{code}/lottery")).json()
+
+    by_join = {t: n for n, t in joined.items()}
+    assert await order(client, headers, code) == [by_join[t] for t in proof["groups"][0]["tickets"]]
+
+
+@pytest.mark.asyncio
+async def test_join_mode_and_old_sessions_have_no_proof(client, room, enter, db_session):
+    _, plain = await room("om_proof_plain")
+    headers, old = await room("om_proof_old", order_mode="lottery")
+    await db_session.execute(
+        text("UPDATE queue_sessions SET lottery_seed = NULL WHERE code = :c"), {"c": old}
+    )
+    await db_session.commit()
+    await enter(old, "Старая")
+    await shuffle(client, headers, old)
+
+    assert (await client.get(f"{S}/{plain}")).json()["lottery_commitment"] is None
+    assert (await client.get(f"{S}/{plain}/lottery")).json()["commitment"] is None
+    assert (await client.get(f"{S}/{old}/lottery")).json() == {
+        "commitment": None,
+        "done": True,
+        "seed": None,
+        "groups": [],
+    }

@@ -8,6 +8,7 @@ from core.security import hash_token
 from schemas.history import SessionEventOut
 from schemas.queue import (
     JoinIn,
+    LotteryProofOut,
     MyEntryOut,
     PresenceIn,
     PresenceOut,
@@ -40,6 +41,11 @@ async def list_sessions(teacher: CurrentTeacher, service: QueueServiceDep):
 @router.get("/{code}", response_model=SessionPublic)
 async def session_info(code: str, service: QueueServiceDep):
     return await service.public_info(code)
+
+
+@router.get("/{code}/lottery", response_model=LotteryProofOut)
+async def lottery_proof(code: str, service: QueueServiceDep):
+    return await service.lottery_proof(code)
 
 
 @router.get("/{code}/roster", response_model=PublicRosterOut)

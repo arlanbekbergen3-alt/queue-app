@@ -25,6 +25,7 @@
   footer button { font:inherit; font-size:16px; padding:10px 16px; border-radius:10px; border:1px solid #d4d4d8; background:#fff; color:#111; cursor:pointer; }
   .hidden { display:none !important; }
   #stale { color:#b45309; font-weight:600; }
+  #lottery-hash { font:700 clamp(28px, 5vw, 64px)/1.2 ui-monospace,Consolas,monospace; letter-spacing:.06em; }
 </style>
 </head>
 <body>
@@ -43,6 +44,7 @@
     <ul id="next"></ul>
   </section>
   <div id="note" class="hidden"></div>
+  <div id="lottery" class="hidden"><p class="label">Отпечаток жеребьёвки: сфотографируйте или сравните со своим телефоном</p><div id="lottery-hash"></div></div>
   <footer>
     <span class="muted" id="waiting"></span>
     <span id="stale" class="hidden" role="status">Нет связи с сервером, данные могут быть устаревшими</span>
@@ -62,6 +64,21 @@ let token = null;
 try { token = sessionStorage.getItem(TOKEN_KEY); } catch {}
 let pollTimer = null;
 let liveOn = false;
+let lotteryLoaded = false;
+
+// The hash of the lottery seed, shown while students sign up (DECISIONS.md, item 55).
+async function showLottery(pool) {
+  $("lottery").classList.toggle("hidden", !pool || !$("lottery-hash").textContent);
+  if (!pool || lotteryLoaded) return;
+  lotteryLoaded = true;
+  try {
+    const response = await fetch(API + "/" + encodeURIComponent(code) + "/lottery");
+    const proof = response.ok ? await response.json() : null;
+    if (!proof || !proof.commitment) return;
+    $("lottery-hash").textContent = proof.commitment.slice(0, 16).match(/.{4}/g).join(" ");
+    $("lottery").classList.remove("hidden");
+  } catch { lotteryLoaded = false; }
+}
 
 function note(text) {
   $("note").textContent = text || "";
@@ -93,6 +110,7 @@ function render(queue) {
     }
   }
   $("upcoming").classList.toggle("hidden", pool || waiting.length === 0);
+  showLottery(pool && queue.status !== "closed");
   $("waiting").textContent = "Ждут: " + queue.waiting_count;
   if (queue.status === "closed") note("Сессия закрыта");
   else if (pool) note("Идёт запись. Порядок определит жеребьёвка после закрытия записи. Записалось: " + queue.waiting_count);

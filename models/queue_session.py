@@ -86,6 +86,7 @@ class QueueSessionORM(Base):
     questions_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
     budget_declined: Mapped[int | None] = mapped_column(Integer, nullable=True)
     lottery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lottery_seed: Mapped[str | None] = mapped_column(String(64), nullable=True)
     next_ticket: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     avg_service_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

@@ -25,6 +25,8 @@ from models.queue_session import QueueSessionORM, SessionStatus
 from repositories.queue import QueueRepository
 from schemas.queue import (
     JoinIn,
+    LotteryGroupOut,
+    LotteryProofOut,
     MyEntryOut,
     NowServing,
     PresenceIn,
@@ -43,7 +45,9 @@ from services.ordering import (
     READY_BAND,
     TICKET_PARK,
     banded,
+    lottery_commitment,
     lottery_plan,
+    new_lottery_seed,
     unbanded,
 )
 from services.protocol_calls import (
@@ -210,6 +214,7 @@ class QueueService:
                         assignment_id=assignment_id,
                         roster_only=data.roster_only,
                         show_student_names=data.show_student_names,
+                        lottery_seed=new_lottery_seed(),
                     )
                     await self.db.flush()
             except IntegrityError:
@@ -268,6 +273,7 @@ class QueueService:
             ready_bonus_points=session.ready_bonus_points,
             ready_skip_questions=session.ready_skip_questions,
             lottery_done=session.lottery_at is not None,
+            lottery_commitment=self._commitment(session),
             session_mode=session.session_mode,
             presence_check=session.presence_check,
             graded=session.assignment_id is not None,
@@ -733,7 +739,11 @@ class QueueService:
         else:
             groups = [[e.id for e in waiting]]
             labels = ["all"]
-        drawn, numbers = lottery_plan(groups, rest, rng)
+        tickets = {e.id: e.ticket for e in waiting}
+        verifiable = session.lottery_seed is not None and rng is None
+        drawn, numbers = lottery_plan(
+            groups, rest, rng, seed=session.lottery_seed if verifiable else None, tickets=tickets
+        )
         final = {
             entry_id: (number, number - READY_BAND if entry_id in ready_ids else number)
             for entry_id, number in numbers.items()
@@ -751,6 +761,8 @@ class QueueService:
                         "participants": len(order),
                         "first_ticket": first,
                         "order": order,
+                        "join_tickets": [tickets[i] for i in order],
+                        "verifiable": verifiable,
                     },
                 )
             )
@@ -761,6 +773,31 @@ class QueueService:
         await self.db.commit()
         notify_changed(session.code)
         return session
+
+    @staticmethod
+    def _commitment(session: QueueSessionORM) -> str | None:
+        if session.order_mode != "lottery" or session.lottery_seed is None:
+            return None
+        return lottery_commitment(session.lottery_seed)
+
+    async def lottery_proof(self, code: str) -> LotteryProofOut:
+        """Public: the hash before the draw; the seed and drawn join tickets after it."""
+        session = await self._get_session(code)
+        commitment = self._commitment(session)
+        if commitment is None or session.lottery_at is None:
+            return LotteryProofOut(commitment=commitment, done=session.lottery_at is not None)
+        events = [e for e in await self.repo.list_events(session.id) if e.kind == "lottery"]
+        if not all(e.details.get("verifiable") for e in events):
+            return LotteryProofOut(commitment=None, done=True)
+        return LotteryProofOut(
+            commitment=commitment,
+            done=True,
+            seed=session.lottery_seed,
+            groups=[
+                LotteryGroupOut(group=e.details["group"], tickets=e.details["join_tickets"])
+                for e in events
+            ],
+        )
 
     async def session_events(self, code: str, teacher_id: str) -> list[SessionEventORM]:
         session = await self._owned(code, teacher_id)

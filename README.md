@@ -147,11 +147,12 @@ pip install -r requirements-dev.txt
 pytest --cov                              # API, гонки, SSE, лимиты, миграции (без браузера)
 python -m playwright install chromium     # один раз
 pytest -m e2e --no-cov                    # страницы в настоящем браузере, отдельным запуском
+pytest -n 4                               # то же в 4 процесса (pytest-xdist), примерно вдвое быстрее
 ruff check . && ruff format --check . && mypy
 alembic upgrade head && alembic check
 ```
 
-Тестовая база `queue_test` и база e2e `queue_e2e` создаются автоматически рядом с основной. e2e запускаются отдельно, потому что sync Playwright держит event loop процесса. CI (`.github/workflows/ci.yml`) делает всё это на PostgreSQL, версии actions закреплены по SHA. Скриншоты ключевых состояний: `docs/screenshots/`. Актуальные числа: раздел «Итоги проверки».
+Тестовые базы (`queue_test_<процесс>`, `queue_e2e_<процесс>`) создаются автоматически рядом с основной и удаляются после прогона; с `-n` у каждого процесса pytest свои базы. На 8 ядрах 04.12.2026: обычные тесты 9 мин 12 с последовательно и 4 мин 49 с с `-n 4`, e2e 7 мин 46 с и 3 мин 13 с с `-n 3`. e2e запускаются отдельно, потому что sync Playwright держит event loop процесса. CI (`.github/workflows/ci.yml`) делает всё это на PostgreSQL, версии actions закреплены по SHA. Скриншоты ключевых состояний: `docs/screenshots/`. Актуальные числа: раздел «Итоги проверки».
 
 **Стабильность e2e.** На Python 3.11 (Windows) e2e стабильны: 5 полных прогонов из 5 прошли (по 35 passed). На Python 3.14 под Windows иногда происходит сбой интерпретатора: процесс тестового сервера завершается с кодом `0xC0000005`, и оставшиеся тесты падают с `ConnectError` (4 из 11 полных прогонов, причина не найдена, см. `docs/KNOWN_ISSUES.md`, п. 19). Для e2e используйте Python 3.11, как в Docker и CI.
 

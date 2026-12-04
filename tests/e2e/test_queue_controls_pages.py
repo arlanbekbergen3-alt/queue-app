@@ -65,3 +65,34 @@ def test_defer_button_disappears_when_the_limit_is_used_up(page: Page, open_sess
 
     expect(page.locator("#notready-btn")).to_be_hidden(timeout=SLOW)
     expect(page.locator("#notready-note")).to_contain_text("закончились")
+
+
+def test_a_mistaken_call_is_taken_back_with_the_undo_bar_and_the_student_sees_it(
+    page: Page, browser, live_server, open_session
+):
+    session = open_session()
+    code = session["code"]
+    student_join(page, code, "Анна Иванова")
+    expect(page.locator("#position")).to_have_text("1", timeout=SLOW)
+
+    teacher_ctx = browser.new_context(base_url=live_server)
+    teacher = teacher_ctx.new_page()
+    teacher_login(teacher, session["username"], session["password"])
+    teacher.get_by_role("button", name=code).click()
+    expect(row(teacher, "Анна Иванова")).to_be_visible(timeout=SLOW)
+
+    teacher.click("#next-btn")
+    expect(teacher.locator("#undo-bar")).to_contain_text("Вызван № 1", timeout=SLOW)
+    expect(page.locator("#status-badge")).to_have_text("Вас вызвали", timeout=SLOW)
+    teacher.click("#undo-btn")
+    expect(teacher.locator("#undo-bar")).to_be_hidden()
+    expect(row(teacher, "Анна Иванова")).not_to_contain_text("вызван", timeout=SLOW)
+    expect(page.locator("#status-badge")).to_have_text("В очереди", timeout=SLOW)
+    expect(page.locator("#position")).to_have_text("1")
+
+    teacher.click("#next-btn")
+    expect(teacher.locator("#undo-bar")).to_be_visible(timeout=SLOW)
+    teacher.locator("body").click(position={"x": 5, "y": 5})
+    teacher.keyboard.press("Control+KeyZ")
+    expect(page.locator("#status-badge")).to_have_text("В очереди", timeout=SLOW)
+    teacher_ctx.close()

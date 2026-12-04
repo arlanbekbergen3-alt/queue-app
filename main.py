@@ -248,9 +248,7 @@ ICON_CACHE = {"Cache-Control": "public, max-age=86400"}
 
 @app.get("/manifest.webmanifest", include_in_schema=False)
 async def web_manifest():
-    return FileResponse(
-        STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json"
-    )
+    return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
 
 
 @app.get("/sw.js", include_in_schema=False)

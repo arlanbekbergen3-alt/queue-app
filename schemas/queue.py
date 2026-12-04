@@ -49,6 +49,10 @@ class SessionCreate(BaseModel):
         return value
 
 
+class UndoIn(BaseModel):
+    action: Literal["call", "done", "skip"]
+
+
 class SessionSettingsIn(BaseModel):
     order_mode: Literal["join", "lottery"] | None = None
     ready_priority: bool | None = None

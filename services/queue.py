@@ -20,8 +20,9 @@ from core.exceptions import (
 )
 from core.security import hash_token
 from models.entry import EntryORM, EntryStatus
-from models.protocol import AssignmentORM, SessionEventORM
+from models.protocol import AssignmentORM, SessionEventORM, SubmissionStatus
 from models.queue_session import QueueSessionORM, SessionStatus
+from repositories.protocol import ProtocolRepository
 from repositories.queue import QueueRepository
 from schemas.queue import (
     JoinIn,
@@ -63,6 +64,7 @@ from services.serving import (  # noqa: F401
     AVERAGE_SMOOTHING,
     MAX_SERVICE_SECONDS,
     MIN_SERVICE_SECONDS,
+    average_before,
     mark_entry_done,
 )
 
@@ -628,6 +630,70 @@ class QueueService:
         await self.db.commit()
         notify_changed(session.code)
         return TeacherEntryOut.model_validate(entry)
+
+    async def undo(self, code: str, teacher_id: str, entry_id: str, action: str) -> TeacherEntryOut:
+        """Take back a call, a finish or a skip made a few seconds ago (DECISIONS.md, item 55).
+
+        Only the last step of one entry is undone, and only while it is still the entry's
+        current state: if anything happened to the entry since, the undo is refused.
+        """
+        session = await self._owned(code, teacher_id, lock=True)
+        entry = await self._entry(session, entry_id)
+        now = datetime.now(UTC)
+        window = timedelta(seconds=settings.UNDO_WINDOW_SECONDS)
+        state, moment = {
+            "call": (EntryStatus.CALLED, entry.called_at),
+            "done": (EntryStatus.DONE, entry.finished_at),
+            "skip": (EntryStatus.SKIPPED, entry.finished_at),
+        }[action]
+        if entry.status != state or moment is None:
+            raise ConflictError("Это действие уже нельзя отменить", code="undo_stale")
+        if now - moment > window:
+            raise ConflictError("Время на отмену вышло", code="undo_expired")
+        if session.status != SessionStatus.OPEN:
+            raise ConflictError("Сессия закрыта", code="session_closed")
+        if action == "call":
+            await cancel_open_submission(self.db, session, entry)
+            entry.status = EntryStatus.WAITING
+            entry.called_at = None
+        elif action == "done":
+            submission = await ProtocolRepository(self.db).submission_by_entry(entry.id)
+            if submission is not None and submission.status == SubmissionStatus.COMPLETED:
+                raise ConflictError(
+                    "Сдача уже оценена: исправьте её через правку протокола", code="undo_graded"
+                )
+            await self._require_nobody_called(session)
+            await self.repo.set_average(
+                session.id, average_before(session.avg_service_seconds, entry)
+            )
+            entry.status = EntryStatus.CALLED
+            entry.finished_at = None
+        else:
+            entry.finished_at = None
+            if entry.called_at is None:
+                entry.status = EntryStatus.WAITING
+            else:
+                await self._require_nobody_called(session)
+                entry.status = EntryStatus.CALLED
+                await start_submission(self.db, session, entry)
+        self.db.add(
+            SessionEventORM(
+                session_id=session.id,
+                actor_id=teacher_id,
+                kind="undo",
+                details={"action": action, "entry": entry.id, "ticket": entry.ticket},
+            )
+        )
+        await self.db.commit()
+        notify_changed(session.code)
+        return TeacherEntryOut.model_validate(entry)
+
+    async def _require_nobody_called(self, session: QueueSessionORM) -> None:
+        if await self.repo.get_called(session.id) is not None:
+            raise ConflictError(
+                "Сейчас вызван другой студент: сначала завершите или отмените его вызов",
+                code="already_serving",
+            )
 
     async def requeue(self, code: str, teacher_id: str, entry_id: str) -> TeacherEntryOut:
         session = await self._owned(code, teacher_id, lock=True)

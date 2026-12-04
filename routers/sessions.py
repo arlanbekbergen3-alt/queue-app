@@ -20,6 +20,7 @@ from schemas.queue import (
     SessionSettingsIn,
     TeacherEntryOut,
     TeacherQueueOut,
+    UndoIn,
 )
 from schemas.roster import PublicRosterOut
 from services.live import cached_student_view
@@ -157,6 +158,13 @@ async def done(code: str, entry_id: str, teacher: CurrentTeacher, service: Queue
 @router.post("/{code}/entries/{entry_id}/skip", response_model=TeacherEntryOut)
 async def skip(code: str, entry_id: str, teacher: CurrentTeacher, service: QueueServiceDep):
     return await service.skip(code, teacher.id, entry_id)
+
+
+@router.post("/{code}/entries/{entry_id}/undo", response_model=TeacherEntryOut)
+async def undo(
+    code: str, entry_id: str, data: UndoIn, teacher: CurrentTeacher, service: QueueServiceDep
+):
+    return await service.undo(code, teacher.id, entry_id, data.action)
 
 
 @router.post("/{code}/entries/{entry_id}/requeue", response_model=TeacherEntryOut)

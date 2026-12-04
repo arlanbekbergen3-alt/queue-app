@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     SESSION_AUTO_CLOSE_HOURS: float = Field(default=6.0, ge=0)
     SESSION_REAPER_INTERVAL_SECONDS: int = Field(default=60, ge=1)
     NOT_READY_MAX_PER_SESSION: int = Field(default=2, ge=0, le=10)
+    UNDO_WINDOW_SECONDS: int = Field(default=20, ge=5, le=120)
     PRESENCE_IP_FAILURES: int = Field(default=5, ge=1)
     PRESENCE_SESSION_FAILURES: int = Field(default=30, ge=1)
     PRESENCE_FAILURE_WINDOW_SECONDS: int = Field(default=60, ge=1)

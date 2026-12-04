@@ -398,6 +398,27 @@ async function previewSession() {
     $("presence-box").classList.toggle("hidden", !(info.presence_check === "rotating_code" && info.join_open && info.status === "open"));
   } catch {}
 }
+// The estimate counts down between updates, so a page left open does not keep showing the
+// minutes it got when it last heard from the server. While anyone is ahead it never drops
+// below a minute: the next update corrects it.
+let etaBase = null;
+let etaTimer = 0;
+function setEta(entry) {
+  clearInterval(etaTimer);
+  etaBase = entry.status === "waiting" && entry.eta_seconds != null
+    ? { seconds: entry.eta_seconds, at: Date.now(), ahead: entry.people_ahead || 0, rough: !!entry.eta_rough }
+    : null;
+  showEta();
+  if (etaBase && etaBase.seconds > 0) etaTimer = setInterval(showEta, 30000);
+}
+function showEta() {
+  const eta = $("eta");
+  if (!etaBase) { eta.textContent = "—"; eta.title = ""; return; }
+  let left = etaBase.seconds - Math.round((Date.now() - etaBase.at) / 1000);
+  if (etaBase.ahead > 0) left = Math.max(left, 60);
+  eta.textContent = formatEta(left) + (etaBase.rough ? ", предварительно" : "");
+  eta.title = etaBase.rough ? "Сдали ещё меньше трёх человек: оценка исходит из времени по умолчанию и уточнится после первых сдач" : "";
+}
 function formatEta(seconds) {
   if (seconds == null) return "—";
   if (seconds <= 0) return "сейчас";
@@ -564,7 +585,7 @@ function render(entry) {
   const over = entry.status === "done" || entry.status === "left";
   $("row-now").classList.toggle("hidden", over);
   $("row-eta").classList.toggle("hidden", over);
-  $("eta").textContent = entry.status === "waiting" ? formatEta(entry.eta_seconds) : "—";
+  setEta(entry);
 
   const message = $("message");
   message.replaceChildren();

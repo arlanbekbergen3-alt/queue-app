@@ -25,6 +25,7 @@ async def test_public_info_and_unknown_code(client, make_teacher, make_session):
         "ready_bonus_points": 0,
         "ready_skip_questions": 0,
         "lottery_done": False,
+        "lottery_commitment": None,
         "session_mode": "protocol",
         "presence_check": "off",
         "graded": False,

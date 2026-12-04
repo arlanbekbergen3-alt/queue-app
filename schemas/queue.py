@@ -170,6 +170,7 @@ class MyEntryOut(BaseModel):
     position: int | None
     people_ahead: int | None
     eta_seconds: int | None
+    eta_rough: bool = False
     session_status: str
     now_serving: NowServing | None
     not_ready: bool = False

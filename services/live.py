@@ -47,6 +47,7 @@ class Snapshot:
     called: EntryInfo | None = None
     join_open: bool = True
     flags: QueueFlags = field(default_factory=QueueFlags)
+    served_count: int = 0
     # Index for student_view: each subscribed student looks up its own entry on every
     # refresh, so a linear scan made one refresh O(students²).
     by_id: dict[str, EntryInfo] = field(default_factory=dict, compare=False, repr=False)
@@ -66,6 +67,7 @@ class Snapshot:
         entries: list,
         join_open: bool = True,
         flags: QueueFlags | None = None,
+        served_count: int = 0,
     ) -> "Snapshot":
         infos = tuple(
             EntryInfo(
@@ -96,6 +98,7 @@ class Snapshot:
             flags=replace(flags, waiting_count=len(waiting))
             if flags
             else QueueFlags(join_open=join_open, waiting_count=len(waiting)),
+            served_count=served_count,
         )
 
     def student_view(self, entry_id: str) -> MyEntryOut | None:
@@ -116,6 +119,8 @@ class Snapshot:
             not_ready_count=entry.not_ready_count,
             ready_now=entry.ready_now,
             flags=self.flags,
+            called_at=self.called.called_at if self.called else None,
+            served_count=self.served_count,
         )
 
     def teacher_view(self) -> TeacherQueueOut:
@@ -345,6 +350,7 @@ class LiveGateway:
                 entries,
                 session.join_open,
                 QueueFlags.of(session),
+                await repo.count_served(session.id),
             )
 
     async def student_view_by_entry(self, entry_id: str) -> MyEntryOut | None:
@@ -364,6 +370,8 @@ class LiveGateway:
             not_ready=service_row.not_ready,
             not_ready_count=service_row.not_ready_count,
             ready_now=service_row.ready_now,
+            called_at=service_row.called_at,
+            served_count=service_row.served_count,
             flags=QueueFlags(
                 order_mode=service_row.order_mode,
                 lottery_done=service_row.lottery_at is not None,

@@ -471,3 +471,34 @@ async def test_me_without_live_followers_or_with_the_switch_off_reads_the_databa
     await my(client, code, students["A"])
     assert calls["n"] == 2
     await stream.aclose()
+
+
+def test_the_wait_counts_only_what_is_left_of_the_current_answer():
+    from datetime import UTC, datetime, timedelta
+
+    from services.queue import build_student_view
+
+    now = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
+
+    def view(spent: int | None, served: int = 5, before: int = 2):
+        return build_student_view(
+            ticket=9,
+            name="Анна",
+            status="waiting",
+            waiting_before=before,
+            called_ticket=3 if spent is not None else None,
+            called_name=None,
+            avg_service_seconds=300,
+            session_status="open",
+            called_at=now - timedelta(seconds=spent) if spent is not None else None,
+            served_count=served,
+            now=now,
+        )
+
+    assert view(None).eta_seconds == 600
+    assert view(0).eta_seconds == 900
+    assert view(120).eta_seconds == 780
+    assert view(1200).eta_seconds == 675
+    assert view(120).eta_rough is False
+    assert view(120, served=2).eta_rough is True
+    assert view(None, before=0).eta_seconds == 0 and view(None, before=0).eta_rough is False

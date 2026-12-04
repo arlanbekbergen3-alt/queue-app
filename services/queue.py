@@ -113,6 +113,21 @@ class QueueFlags:
         )
 
 
+# Wait estimate (DECISIONS.md, item 55). Until a few students have finished, the average is
+# still the default guess, and the page says so. The student at the desk has already spent
+# part of the average: only the rest of it counts, but never less than a quarter, because a
+# long answer is likely to run past the average.
+ETA_MIN_SERVED = 3
+CURRENT_MIN_SHARE = 0.25
+
+
+def current_remaining(average: int, called_at: datetime | None, now: datetime | None = None) -> int:
+    if called_at is None:
+        return average
+    spent = ((now or datetime.now(UTC)) - called_at).total_seconds()
+    return max(round(average - spent), round(average * CURRENT_MIN_SHARE))
+
+
 def build_student_view(
     *,
     ticket: int,
@@ -127,6 +142,9 @@ def build_student_view(
     not_ready_count: int = 0,
     ready_now: bool = False,
     flags: QueueFlags | None = None,
+    called_at: datetime | None = None,
+    served_count: int = 0,
+    now: datetime | None = None,
 ) -> MyEntryOut:
     flags = flags or QueueFlags()
     in_pool = flags.in_pool and status == EntryStatus.WAITING
@@ -138,7 +156,9 @@ def build_student_view(
     elif status == EntryStatus.WAITING:
         position = waiting_before + 1
         ahead = waiting_before + (1 if called_ticket is not None else 0)
-        eta = ahead * avg_service_seconds
+        eta = waiting_before * avg_service_seconds
+        if called_ticket is not None:
+            eta += current_remaining(avg_service_seconds, called_at, now)
     elif status == EntryStatus.CALLED:
         position, ahead, eta = 0, 0, 0
     return MyEntryOut(
@@ -148,6 +168,7 @@ def build_student_view(
         position=position,
         people_ahead=ahead,
         eta_seconds=eta,
+        eta_rough=eta is not None and eta > 0 and served_count < ETA_MIN_SERVED,
         session_status=session_status,
         now_serving=(
             NowServing(ticket=called_ticket, name=(called_name or "") if flags.show_names else None)
@@ -846,6 +867,8 @@ class QueueService:
             not_ready=row.not_ready,
             not_ready_count=row.not_ready_count,
             ready_now=row.ready_now,
+            called_at=row.called_at,
+            served_count=row.served_count,
             flags=QueueFlags(
                 order_mode=row.order_mode,
                 lottery_done=row.lottery_at is not None,

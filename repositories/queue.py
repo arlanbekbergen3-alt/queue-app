@@ -56,6 +56,15 @@ _waiting_total = (
     .scalar_subquery()
 )
 
+_served_alias = aliased(EntryORM)
+
+_served_total = (
+    select(func.count())
+    .where(_served_alias.session_id == QueueSessionORM.id, _served_alias.status == EntryStatus.DONE)
+    .correlate(QueueSessionORM)
+    .scalar_subquery()
+)
+
 _STUDENT_VIEW = (
     select(
         EntryORM.id,
@@ -78,6 +87,8 @@ _STUDENT_VIEW = (
         _waiting_before.label("waiting_before"),
         _called_alias.ticket.label("called_ticket"),
         _called_alias.name.label("called_name"),
+        _called_alias.called_at.label("called_at"),
+        _served_total.label("served_count"),
     )
     .select_from(QueueSessionORM)
     .join(EntryORM, EntryORM.session_id == QueueSessionORM.id)
@@ -119,6 +130,14 @@ class QueueRepository:
         )
         self.db.add(session)
         return session
+
+    async def count_served(self, session_id: str) -> int:
+        result = await self.db.execute(
+            select(func.count()).where(
+                EntryORM.session_id == session_id, EntryORM.status == EntryStatus.DONE
+            )
+        )
+        return int(result.scalar_one())
 
     async def get_session(self, code: str, *, lock: bool = False) -> QueueSessionORM | None:
         stmt = select(QueueSessionORM).where(QueueSessionORM.code == code)

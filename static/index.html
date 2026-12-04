@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Очередь на сдачу</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4f46e5">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --text:#1c1f26; --muted:#6b7280; --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --border:#e2e5ea; }
   @media (prefers-color-scheme: dark) {
@@ -76,6 +80,10 @@
     <button class="hidden" id="quick-join">Войти</button>
     <button id="join-btn">Встать в очередь</button>
     <div class="err" id="join-err"></div>
+    <div id="install-box" class="hidden">
+      <button class="ghost" id="install-btn">Установить на телефон</button>
+      <div class="muted small" id="install-hint"></div>
+    </div>
   </section>
 
   <section class="card hidden" id="queue-view">
@@ -942,6 +950,32 @@ const urlPresence = new URLSearchParams(location.search).get("p");
 if (urlPresence) $("presence-code").value = urlPresence.replace(/[^0-9]/g, "").slice(0, 6);
 const resumable = state && state.code && state.token && (!urlCode || state.code === urlCode.toUpperCase());
 if (resumable) { show("queue"); poll(); } else { show("join"); previewSession(); offerQuickJoin(); }
+
+// Installable page (DECISIONS.md, item 55). Chrome and Edge offer their own prompt, which the
+// button opens; Safari on iPhone has no prompt, so the page tells where the menu item is.
+let installPrompt = null;
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  $("install-hint").textContent = "Страница откроется отдельным приложением, без вкладок браузера.";
+  $("install-btn").classList.remove("hidden");
+  $("install-box").classList.remove("hidden");
+});
+window.addEventListener("appinstalled", () => $("install-box").classList.add("hidden"));
+$("install-btn").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => null);
+  installPrompt = null;
+  $("install-box").classList.add("hidden");
+});
+if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+  $("install-btn").classList.add("hidden");
+  $("install-hint").textContent = "Чтобы открыть очередь как приложение: Safari → «Поделиться» → «На экран „Домой“».";
+  $("install-box").classList.remove("hidden");
+}
 </script>
 </body>
 </html>

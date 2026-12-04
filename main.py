@@ -236,6 +236,39 @@ async def ui_js():
     return FileResponse(STATIC_DIR / "ui.js", media_type="text/javascript")
 
 
+ICONS = {
+    "icon.svg": "image/svg+xml",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
+    "maskable-512.png": "image/png",
+    "apple-touch-icon.png": "image/png",
+}
+ICON_CACHE = {"Cache-Control": "public, max-age=86400"}
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def web_manifest():
+    return FileResponse(
+        STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json"
+    )
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker():
+    # no-cache: the browser checks for a new worker on every visit instead of up to a day later.
+    return FileResponse(
+        STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"}
+    )
+
+
+@app.get("/icons/{name}", include_in_schema=False)
+async def icon(name: str):
+    media_type = ICONS.get(name)
+    if media_type is None:
+        return _error(404, "Not found", "not_found")
+    return FileResponse(STATIC_DIR / "icons" / name, media_type=media_type, headers=ICON_CACHE)
+
+
 @app.get("/", include_in_schema=False)
 async def student_page():
     return FileResponse(STATIC_DIR / "index.html")

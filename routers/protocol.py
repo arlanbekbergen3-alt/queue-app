@@ -32,8 +32,6 @@ from schemas.protocol import (
 
 router = APIRouter(tags=["Protocol"])
 
-# A repeat of the same action (lost answer, second click) with the same key returns the
-# saved result instead of acting twice; the key is kept in the audit rows it produced.
 IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key", min_length=8, max_length=64)]
 
 

@@ -95,7 +95,6 @@ async def purge_closed_sessions(
             delete(StudentORM).where(*_orphans(cutoff)).returning(StudentORM.id)
         )
         students = len(removed.all())
-        # Notes about a person (DECISIONS.md, item 58) live no longer than the sessions do.
         gone = await db.execute(
             delete(StudentNoteORM)
             .where(StudentNoteORM.created_at < cutoff)

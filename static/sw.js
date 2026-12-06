@@ -1,7 +1,3 @@
-// Service worker of the student page (DECISIONS.md, item 55). It makes the page installable
-// and, without a connection, opens the last copy of the page instead of the browser's error
-// (the page itself then says that there is no connection). The API is never cached: places
-// in the queue must always come from the server.
 const CACHE = "queue-shell-v1";
 const SHELL = ["/", "/ui.css", "/ui.js", "/icons/icon-192.png", "/icons/icon.svg"];
 
@@ -17,7 +13,6 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Network first: a fresh page always wins, the cache only covers a lost connection.
 function networkFirst(request, key) {
   return fetch(request)
     .then((response) => {
@@ -42,8 +37,6 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-// Push notifications (DECISIONS.md, item 56): the server sends "next" and "called" for the
-// entry this browser subscribed to. The payload holds no names, only the session title.
 self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch {}

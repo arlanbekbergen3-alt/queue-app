@@ -851,7 +851,6 @@ function openProjector() {
 
 function openBoard() {
   if (!current) return;
-  // Same-origin window.open copies sessionStorage, so the board gets the teacher token.
   window.open("/board?code=" + encodeURIComponent(current), "queue-board-" + current);
 }
 
@@ -1175,7 +1174,6 @@ async function skipWork() {
   }
 }
 
-// Notes about the student for the next time (DECISIONS.md, item 58).
 async function loadNotes(entryId) {
   const box = $("work-notes");
   box.replaceChildren();
@@ -1403,8 +1401,6 @@ async function showLotteryLog() {
   }
 }
 
-// Undo of the last call, finish or skip (DECISIONS.md, item 55): a bar with a countdown for
-// UNDO_SECONDS; the server accepts it a little longer, so a slow network does not lose it.
 const UNDO_SECONDS = 10;
 const UNDO_LABELS = { call: "Вызван", done: "Сдал", skip: "Пропущен" };
 let undoState = null;

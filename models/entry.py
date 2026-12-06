@@ -72,7 +72,6 @@ class EntryORM(Base):
     not_ready_count: Mapped[int] = mapped_column(
         Integer, default=0, server_default=text("0"), nullable=False
     )
-    # "Back in N minutes" (DECISIONS.md, item 57): when set, not_ready ends by itself then.
     not_ready_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     student_id: Mapped[str | None] = mapped_column(
         ForeignKey("students.id", ondelete="SET NULL"), nullable=True, index=True

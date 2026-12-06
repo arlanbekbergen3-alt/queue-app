@@ -67,7 +67,6 @@ def encrypt(
     nonce = _hkdf(salt, ikm, b"Content-Encoding: nonce\x00", 12)
     if len(plaintext) + 1 + 16 > RECORD_SIZE:
         raise ValueError("push payload too long for one record")
-    # 0x02 marks the last (and only) record; no padding.
     cipher = AESGCM(cek).encrypt(nonce, plaintext + b"\x02", None)
     header = salt + struct.pack("!IB", RECORD_SIZE, len(as_bytes)) + as_bytes
     return header + cipher

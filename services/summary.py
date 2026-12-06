@@ -11,7 +11,6 @@ from repositories.queue import QueueRepository
 from schemas.queue import SummaryGradesOut, SummaryOut, SummaryPersonOut, SummaryTimesOut
 from services.identity import name_key
 
-# A student who left or was skipped and later came back and finished is not "unserved".
 UNSERVED = (EntryStatus.WAITING, EntryStatus.CALLED, EntryStatus.SKIPPED, EntryStatus.LEFT)
 
 

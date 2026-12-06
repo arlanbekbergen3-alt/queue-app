@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Live lesson with SSE (KNOWN_ISSUES.md, item 46): the k6 series polls /me every 5 s, but the
-# real student page holds an SSE stream and polls /me once a minute. Three variants,
-# alternated round by round:
-#   snap    one process, /me from the live snapshot (the default)
-#   nosnap  one process, ME_FROM_SNAPSHOT=false (every /me reads the database)
-#   w2      two processes with LIVE_BUS=postgres
-#
-#   ROUNDS=2 SESSIONS=6 STUDENTS=100 bash loadtest/sse_compare.sh sse1204
 set -u
 PREFIX="${1:?prefix}"
 ROUNDS="${ROUNDS:-2}"

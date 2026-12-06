@@ -5,8 +5,6 @@ from tests.e2e.test_pages import SLOW, student_join
 
 pytestmark = pytest.mark.e2e
 
-# Records every tone the page plays instead of making noise; reports a running context,
-# as a real one is after the "join" click.
 FAKE_AUDIO = """
 window.__tones = [];
 class FakeContext {

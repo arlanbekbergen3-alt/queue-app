@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Before/after comparison of the 6 x 100 lesson (DECISIONS.md, item 54), same method as the
-# inv1201b series: inv_run.sh with the in-process probe, runs alternated so that machine
-# noise hits both variants alike.
-#
-#   docker build -t ql_app:before <checkout of the old commit>
-#   docker build -t ql_app:after .
-#   ROUNDS=2 bash loadtest/compare_series.sh cmp1202
-#
-# "after" runs with the production setting DB_POOL_PRE_PING=false. Needs 2 GB of free memory
-# per run (inv_run.sh refuses to start otherwise): close the browser and the IDE first.
 set -u
 PREFIX="${1:?prefix}"
 ROUNDS="${ROUNDS:-2}"

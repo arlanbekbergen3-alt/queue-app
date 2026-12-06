@@ -170,8 +170,6 @@ class PushDispatcher:
             next_id = first.id if first is not None and not first.not_ready else None
             if next_id is not None:
                 targets += await self._claim(db, "next", next_id)
-            # Whoever is no longer first (a pause, "Вперёд" for someone else) is told again
-            # when they are first once more.
             waiting = select(EntryORM.id).where(
                 EntryORM.session_id == session.id, EntryORM.status == EntryStatus.WAITING
             )

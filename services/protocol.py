@@ -784,7 +784,6 @@ class ProtocolService:
         return await self._submission_out(submission, await self.repo.submission_ticket(submission))
 
     async def _replayed(self, submission: SubmissionORM) -> SubmissionOut:
-        # The action with this key is already saved: release the row lock, answer as before.
         await self.db.commit()
         return await self._submission_out(submission, await self.repo.submission_ticket(submission))
 

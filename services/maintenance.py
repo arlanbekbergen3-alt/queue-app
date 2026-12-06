@@ -14,7 +14,6 @@ from services.protocol_calls import cancel_open_submissions, session_ids_by_code
 
 logger = logging.getLogger(__name__)
 
-# pg_advisory_lock keys: with several processes only one runs each background job.
 REAPER_LOCK = 724_001
 RETENTION_LOCK = 724_002
 PAUSE_LOCK = 724_003

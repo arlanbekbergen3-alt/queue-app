@@ -4,7 +4,7 @@
 
 ## 1. Что это
 
-Электронная очередь на сдачу работ плюс протокол сдачи. Студенты входят по коду или QR, преподаватель вызывает, оценивает и видит прогноз, история студентов и аналитика строятся автоматически. Стек: FastAPI (async), SQLAlchemy 2.0, PostgreSQL 15, Alembic, статические страницы без сборки (HTML и JavaScript в `static/`), pytest, Playwright, k6, Docker. Процесс приложения один (SSE, лимиты, метрики и счётчики перебора кода живут в памяти).
+Электронная очередь на сдачу работ плюс протокол сдачи. Студенты входят по коду или QR, преподаватель вызывает, оценивает и видит прогноз, история студентов и аналитика строятся автоматически. Стек: FastAPI (async), SQLAlchemy 2.0, PostgreSQL 15, Alembic, статические страницы без сборки (HTML и JavaScript в `static/`), pytest, Playwright, k6, Docker. По умолчанию процесс приложения один; несколько процессов включаются `WEB_WORKERS` и `LIVE_BUS=postgres` (живые обновления идут через `LISTEN/NOTIFY`, `DECISIONS.md` п. 54), но лимиты, метрики и счётчики перебора кода и тогда считаются в каждом процессе отдельно.
 
 ## 2. Запуск и остановка
 
@@ -20,7 +20,7 @@ docker compose stop           # остановить, данные сохран�
 docker compose down           # убрать контейнеры (том остаётся); `down -v` стирает и данные
 ```
 
-Страницы: `/` студент, `/teacher` преподаватель, `/protocol` работы и журнал, `/students`, `/spaces`, `/practice`, Swagger на `/docs`.
+Страницы: `/` студент (устанавливается на телефон, push-уведомления), `/teacher` преподаватель, `/board` табло для проектора, `/summary` итоги занятия, `/protocol` работы и журнал, `/students` история и заметки, `/spaces`, `/practice`, Swagger на `/docs`.
 
 ### Без Docker
 
@@ -30,7 +30,7 @@ docker compose down           # убрать контейнеры (том ост
 python3.11 -m venv .venv && . .venv/bin/activate      # на Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 alembic upgrade head
-uvicorn main:app --port 8000      # один процесс, без --workers
+uvicorn main:app --port 8000      # один процесс; несколько: WEB_WORKERS и LIVE_BUS=postgres (DEPLOY.md)
 ```
 
 ### На сервере
@@ -45,34 +45,35 @@ uvicorn main:app --port 8000      # один процесс, без --workers
 ruff check . && ruff format --check .      # стиль (длина строки 100)
 mypy                                        # типы, настройки в pyproject.toml
 alembic upgrade head && alembic check       # модели совпадают с миграциями
-pytest --cov                                # юнит и интеграционные, 500+ тестов, 8-16 минут
-pytest -m e2e --no-cov -q                   # браузер (Chromium) на настоящем сервере, около 5 минут
+pytest -n 4                                 # юнит и интеграционные, около 800 тестов, 5-6 минут параллельно
+pytest -n 4 --cov                           # то же с покрытием, 10-13 минут
+pytest -m e2e --no-cov -n 3 -q              # браузер (Chromium) на настоящем сервере, около 170 тестов, 5 минут
 pytest tests/test_order_modes.py -x -q --no-cov   # один файл, быстрый цикл
 ```
 
 Правила, из-за которых проект не ломался:
 
-- **Один pytest за раз.** Тесты работают с общей тестовой базой, второй параллельный запуск её испортит. Chromium тоже один.
+- **Параллельные запуски безопасны.** У каждого процесса pytest свои базы, под `pytest-xdist` у каждого исполнителя свои (`tests/conftest.py`, `DECISIONS.md` п. 54, 55). Обычные тесты гоняйте с `-n 4`, e2e с `-n 3`: больше исполнителей упирается в память. Один и тот же e2e-сервер на всех исполнителей не делится, каждый поднимает свой.
 - **Память.** Полный прогон с Chromium и Postgres в Docker требует свободных 2 ГБ; при нехватке прогон зависает или его прерывает система (см. раздел 6).
 - **Каждый этап закрывается полным набором:** lint, format, mypy, `alembic check`, `pytest --cov` (покрытие не ниже 97%), e2e. CI (`.github/workflows/ci.yml`) делает то же на Ubuntu с порогом покрытия 90%.
 - **Скриншоты в `docs/screenshots/` e2e пишет только с `SCREENSHOTS=1`** (`SCREENSHOTS=1 pytest -m e2e --no-cov`). Без флага страница всё равно снимается, но файлы не меняются: раньше каждый прогон давал дюжину PNG, отличающихся на байты, и они попадали в каждый коммит. Обновляйте скриншоты осознанно, когда меняется вид страницы.
 - **Миграции проверяйте на отдельной базе:** `upgrade`, `downgrade -1`, снова `upgrade`, затем `alembic check`; тесты миграций на данных лежат в `tests/test_migration.py`.
 - В коде нет комментариев и docstrings: смысл должен быть в именах и тестах; объяснения живут в `docs/`.
 
-Нагрузка (k6 в Docker, внутри сети compose): сценарии `loadtest/peak.js` (пик начала пары) и `loadtest/lesson.js` (урок с жеребьёвкой, присутствием и оценками), SSE `loadtest/sse_peak.py`; команды и условия чистого замера в [LOADTEST.md](LOADTEST.md). Новые сценарии подготовлены, но ни разу не запускались: сначала освободите машину (закройте браузер и всё тяжёлое, остановите Ollama).
+Нагрузка (k6 в Docker, внутри сети compose): сценарии `loadtest/peak.js` (пик начала пары), `loadtest/lesson.js` (урок с жеребьёвкой, присутствием и оценками), `loadtest/multi.js` (несколько групп), живой урок с SSE `loadtest/sse_compare.sh` (`sse_peak.py`); команды и результаты в [LOADTEST.md](LOADTEST.md). Каждому прогону нужно 2 ГБ свободной памяти: закройте браузер и всё тяжёлое, остановите Ollama.
 
 ## 4. Структура проекта
 
 ```
 main.py          приложение, обработчики ошибок, /health /ready /metrics, раздача страниц, фоновые задачи
-routers/         HTTP: разбор запроса, зависимости, вызов сервиса (sessions, auth, live, protocol, budget, history, templates, spaces, analytics, ai, practice, qr)
-services/        бизнес-логика (queue, protocol, budget, presence, retention, ordering, history, ...)
+routers/         HTTP: разбор запроса, зависимости, вызов сервиса (sessions, auth, live, protocol, budget, history, notes, roster, push, templates, spaces, analytics, ai, practice, qr)
+services/        бизнес-логика (queue, protocol, budget, presence, retention, ordering, history, notes, summary, push и webpush, live и live_bus, ...)
 repositories/    запросы к БД (queue, protocol, history, spaces, user)
 models/          ORM-модели SQLAlchemy;  schemas/  Pydantic-схемы запросов и ответов
 core/            настройки (config.py), безопасность, лимиты, метрики, исключения, события
 db/              движок и сессия
-alembic/         env.py и versions/ (13 миграций)
-static/          страницы: index (студент), teacher, protocol, students, spaces, practice
+alembic/         env.py и versions/ (25 миграций)
+static/          страницы: index (студент), teacher, board, summary, protocol, students, spaces, practice; sw.js, manifest, icons; общие ui.css и ui.js
 tests/           pytest; tests/e2e: браузерные сценарии и проверки ширины 360-375 px
 deploy/          Caddyfile, backup.sh, restore.sh;  loadtest/  нагрузка;  docs/  документы
 ```
@@ -84,8 +85,11 @@ deploy/          Caddyfile, backup.sh, restore.sh;  loadtest/  нагрузка;
 | Таблица | Что хранит |
 |---|---|
 | `users` | преподаватели (логин, хеш пароля) |
-| `queue_sessions` | сессия: код, статус, режимы (`session_mode`, `order_mode`, `ready_*`, `presence_*`), окно записи, срок `deadline_at`, `questions_override`, счётчик талонов, среднее время |
-| `entries` | запись студента: номер, `sort_order`, статус, `not_ready`, `ready_now`, хеш токена и ключа устройства, связь `student_id` |
+| `queue_sessions` | сессия: код, статус, режимы (`session_mode`, `order_mode`, `ready_*`, `presence_*`), окно записи, срок `deadline_at`, `questions_override`, счётчик талонов, среднее время, зерно жеребьёвки `lottery_seed` |
+| `entries` | запись студента: номер, `sort_order`, статус, `not_ready` и срок паузы `not_ready_until`, `ready_now`, хеш токена и ключа устройства, связь `student_id` |
+| `push_subscriptions` | подписки браузеров на push по записи в очереди, что уже отправлено (`last_kind`) |
+| `roster_entries` | списки групп для входа по списку |
+| `student_notes` | заметки преподавателя о студенте на следующий раз |
 | `students` | человек для истории: ключ (преподаватель, группа, имя) и ручные объединения |
 | `assignments`, `assignment_criteria`, `assignment_questions` | работа, критерии, банк вопросов (`is_system` для быстрой оценки, `is_template`) |
 | `submissions`, `submission_questions`, `submission_scores` | сдача, показанные вопросы, баллы (`bonus_points`, `questions_target`, номер попытки) |
@@ -95,7 +99,7 @@ deploy/          Caddyfile, backup.sh, restore.sh;  loadtest/  нагрузка;
 
 ### Миграции
 
-Цепочка (от старой к новой): `a1b2c3d4e5f6` исходная схема, `b2c3d4e5f6a7` `sort_order`, `c3d4e5f6a7b8` группа, `d4e5f6a7b8c9` протокол, `e5f6a7b8c9d0` ИИ, `f6a7b8c9d0e1` «не готов» и окно записи, `a7b8c9d0e1f2` история студентов, `b8c9d0e1f2a3` шаблоны, `c9d0e1f2a3b4` группы, `d0e1f2a3b4c5` режимы порядка и журнал, `e1f2a3b4c5d6` бюджет времени, `f2a3b4c5d6e7` режимы сессии, `a3b4c5d6e7f8` присутствие. Каждая обязана иметь работающий `downgrade`. Откат удаляет данные добавленных столбцов и таблиц.
+Цепочка (от старой к новой): `a1b2c3d4e5f6` исходная схема, `b2c3d4e5f6a7` `sort_order`, `c3d4e5f6a7b8` группа, `d4e5f6a7b8c9` протокол, `e5f6a7b8c9d0` ИИ, `f6a7b8c9d0e1` «не готов» и окно записи, `a7b8c9d0e1f2` история студентов, `b8c9d0e1f2a3` шаблоны, `c9d0e1f2a3b4` группы, `d0e1f2a3b4c5` режимы порядка и журнал, `e1f2a3b4c5d6` бюджет времени, `f2a3b4c5d6e7` режимы сессии, `a3b4c5d6e7f8` присутствие, `a4b5c6d7e8f9` уровни критериев, `b5c6d7e8f9a0` списки групп, `c6d7e8f9a0b1` причина отмены сдачи, `d7e8f9a0b1c2` проверка оценок, `e8f9a0b1c2d3` согласие на сравнение, `f9a0b1c2d3e4` скрытые имена, `a0b1c2d3e4f5` ключ запроса в журнале, `b1c2d3e4f5a6` учёт вопросов в сессии, `c2d3e4f5a6b7` зерно жеребьёвки, `d3e4f5a6b7c8` push-подписки, `e4f5a6b7c8d9` срок паузы, `f5a6b7c8d9e0` заметки о студентах. Каждая обязана иметь работающий `downgrade`. Откат удаляет данные добавленных столбцов и таблиц.
 
 ### Как добавить
 
@@ -120,6 +124,14 @@ deploy/          Caddyfile, backup.sh, restore.sh;  loadtest/  нагрузка;
 **Бюджет времени (п. 34).** Чистая функция `forecast` (`services/budget.py`): остаток, запас 10%, бюджет на студента, прогноз по `avg_service_seconds`; предложение уменьшить вопросы только при статусе «не успеваем», решение хранится в `questions_override` и журнале.
 
 **Очистка данных (п. 38).** `services/retention.py`: фоновая задача раз в час и команда `python -m services.retention --days N [--apply]`; удаляются закрытые сессии старше срока и осиротевшие записи студентов, журналы не трогаются. По умолчанию 180 дней (`DATA_RETENTION_DAYS`, `0` отключает).
+
+**Живые обновления и несколько процессов (п. 54).** `notify_changed` будит SSE-хаб своего процесса и, при `LIVE_BUS=postgres`, шлёт `NOTIFY`; остальные процессы получают его по `LISTEN` и обновляют свои снимки. `/me` отвечает из снимка, если он текущий (`ME_FROM_SNAPSHOT`). Фоновые задачи (автозакрытие, очистка, конец пауз) выполняет один процесс по `pg_try_advisory_lock`.
+
+**Пауза (п. 57).** «Отойду на N минут» это `not_ready` со сроком `not_ready_until`. Вызов следующего сначала снимает истёкшие паузы своей сессии, фоновая задача раз в `PAUSE_SWEEP_SECONDS` снимает остальные.
+
+**Push (п. 56).** `services/webpush.py` шифрует сообщение (RFC 8291) и подписывает VAPID (RFC 8292); `services/push.py` после каждого изменения сессии смотрит вызванного и первого ожидающего и помечает их подписки условным `UPDATE`, чтобы на шаг было одно уведомление. Без ключей `VAPID_*` выключено.
+
+**Заметки (п. 58).** Привязаны к записи студента (`students`), переезжают при объединении, удаляются по сроку хранения.
 
 **Безопасность и лимиты.** Лимиты по IP и по токену в `core/ratelimit.py`, общий лимит одновременных запросов в `core/limits.py`, пул БД 30 соединений (10 в боевом файле), `/metrics` под токеном.
 
@@ -156,13 +168,15 @@ deploy/          Caddyfile, backup.sh, restore.sh;  loadtest/  нагрузка;
 
 ## 9. Ограничения и идеи на будущее
 
-Подробности в [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Главное: один процесс (для нескольких нужен Redis или `LISTEN/NOTIFY` для SSE, лимитов и счётчиков присутствия); новые функции не прогонялись под нагрузкой; проверка присутствия не защищает от пересылки кода; проверено только в Chromium (Safari, Firefox и настоящие телефоны не проверялись); очистка данных необратима и не трогает журналы; оценка вопроса в слабых местах косвенная.
+Подробности в [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Главное: несколько процессов возможны, но лимиты, метрики и счётчики присутствия считаются в каждом отдельно, а под нагрузкой несколько процессов не измерены; новые функции не прогонялись под нагрузкой; push-уведомления не проверены с настоящими push-сервисами; проверка присутствия не защищает от пересылки кода; проверено только в Chromium (Safari, Firefox и настоящие телефоны не проверялись); очистка данных необратима и не трогает журналы; оценка вопроса в слабых местах косвенная.
 
-Идеи: Redis для общего состояния и нескольких реплик; хранение версий работ вместо снимков; настоящее приглашение студентов списком и вход через учётную запись колледжа; пометки и наборы критериев, настраиваемые преподавателем; мониторинг и оповещения; внешнее хранение резервных копий; автоматическое восстановление в проверочную базу по расписанию; проверка в Safari и Firefox на настоящих устройствах.
+Идеи: общие лимиты и счётчики для нескольких процессов (в PostgreSQL или Redis); хранение версий работ вместо снимков; настоящее приглашение студентов списком и вход через учётную запись колледжа; пометки и наборы критериев, настраиваемые преподавателем; мониторинг и оповещения; внешнее хранение резервных копий; автоматическое восстановление в проверочную базу по расписанию; проверка в Safari и Firefox на настоящих устройствах.
 
-## Что изменилось в последнем обновлении интерфейса и логики
+## Что изменилось в последнем обновлении (02-06.12.2026)
 
-- **Миграции:** `d7e8f9a0b1c2` (проверка оценок), `e8f9a0b1c2d3` (согласие на сравнение, `origin_publication_id`), `f9a0b1c2d3e4` (`show_student_names`), `a0b1c2d3e4f5` (`audit_log.request_key`), `b1c2d3e4f5a6` (`submissions.selection_session_usage`). Все только добавляют колонки, откат проверен.
-- **Новые настройки окружения:** `DEVIATION_MIN_SAMPLES`, `EXTREME_REASON_MIN_LENGTH`, `FAIRNESS_FATIGUE_DROP_PERCENT`, `FAIRNESS_MIN_PEERS`, `INSIGHT_ZEROS_PERCENT`, `INSIGHT_EXTREME_PERCENT` (образец в `.env.example`).
-- **Страницы:** общий слой `static/ui.css` и `static/ui.js`; маршруты `/ui.css` и `/ui.js` в `main.py`. При добавлении встроенного скрипта хеш для CSP считается сам.
-- **Тесты:** для проверки контраста нужен `axe-playwright-python` (в `requirements-dev.txt`); e2e на 360 px проверяют отсутствие горизонтальной прокрутки.
+- **Миграции:** `c2d3e4f5a6b7` (зерно жеребьёвки), `d3e4f5a6b7c8` (push-подписки), `e4f5a6b7c8d9` (срок паузы), `f5a6b7c8d9e0` (заметки о студентах). Все только добавляют столбцы и таблицы, откат проверен тестами в `tests/test_migration.py`.
+- **Новые настройки окружения:** `WEB_WORKERS`, `LIVE_BUS`, `ME_FROM_SNAPSHOT`, `DB_POOL_PRE_PING`, `UNDO_WINDOW_SECONDS`, `PAUSE_SWEEP_SECONDS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `PUSH_TTL_SECONDS`, `PUSH_MAX_PER_ENTRY` (образец в `.env.example` и `.env.prod.example`).
+- **Страницы:** табло `/board`, итоги `/summary`, установка на телефон (`sw.js`, `manifest.webmanifest`, `static/icons/`), push на странице студента, отмена действия и заметки на `/teacher`, заметки на `/students`.
+- **Зависимости:** `cryptography` (push), `pytest-xdist` (параллельные тесты).
+- **Тесты:** параллельный запуск `-n`, скриншоты только с `SCREENSHOTS=1`.
+- **Код:** без комментариев и docstrings, как требует раздел 3; объяснения в `DECISIONS.md`.

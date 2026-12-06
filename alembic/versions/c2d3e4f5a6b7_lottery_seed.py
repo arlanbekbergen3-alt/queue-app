@@ -16,7 +16,6 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # Existing sessions keep NULL: their lottery stays a plain random draw without a proof.
     op.add_column("queue_sessions", sa.Column("lottery_seed", sa.String(64), nullable=True))
 
 

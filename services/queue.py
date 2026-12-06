@@ -117,10 +117,6 @@ class QueueFlags:
         )
 
 
-# Wait estimate (DECISIONS.md, item 55). Until a few students have finished, the average is
-# still the default guess, and the page says so. The student at the desk has already spent
-# part of the average: only the rest of it counts, but never less than a quarter, because a
-# long answer is likely to run past the average.
 ETA_MIN_SERVED = 3
 CURRENT_MIN_SHARE = 0.25
 

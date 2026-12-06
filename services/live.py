@@ -49,8 +49,6 @@ class Snapshot:
     join_open: bool = True
     flags: QueueFlags = field(default_factory=QueueFlags)
     served_count: int = 0
-    # Index for student_view: each subscribed student looks up its own entry on every
-    # refresh, so a linear scan made one refresh O(students²).
     by_id: dict[str, EntryInfo] = field(default_factory=dict, compare=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -177,7 +175,6 @@ class _SessionState:
     subscribers: set[Subscriber] = field(default_factory=set)
     snapshot: Snapshot | None = None
     dirty: bool = False
-    # publish() bumps version; a snapshot is current only if it was loaded after the last bump.
     version: int = 0
     snapshot_version: int = -1
     task: asyncio.Task | None = None

@@ -66,7 +66,6 @@ let pollTimer = null;
 let liveOn = false;
 let lotteryLoaded = false;
 
-// The hash of the lottery seed, shown while students sign up (DECISIONS.md, item 55).
 async function showLottery(pool) {
   $("lottery").classList.toggle("hidden", !pool || !$("lottery-hash").textContent);
   if (!pool || lotteryLoaded) return;

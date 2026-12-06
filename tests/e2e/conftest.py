@@ -170,10 +170,21 @@ def open_session(api, teacher_api):
 
 @pytest.fixture
 def shot():
-    SHOTS.mkdir(parents=True, exist_ok=True)
+    """Screenshots for docs/screenshots, written only with SCREENSHOTS=1.
+
+    Every run renders them a few bytes differently, so writing them always put a dozen
+    unchanged-looking PNGs into each commit. Without the flag the page is still captured,
+    so a page that cannot be rendered fails the test either way.
+    """
+    write = os.environ.get("SCREENSHOTS") == "1"
+    if write:
+        SHOTS.mkdir(parents=True, exist_ok=True)
 
     def _shot(page, name: str) -> None:
-        page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
+        if write:
+            page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
+        else:
+            page.screenshot(full_page=True)
 
     return _shot
 

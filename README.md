@@ -149,6 +149,7 @@ pip install -r requirements-dev.txt
 pytest --cov                              # API, гонки, SSE, лимиты, миграции (без браузера)
 python -m playwright install chromium     # один раз
 pytest -m e2e --no-cov                    # страницы в настоящем браузере, отдельным запуском
+SCREENSHOTS=1 pytest -m e2e --no-cov      # то же и перерисовать docs/screenshots
 pytest -n 4                               # то же в 4 процесса (pytest-xdist), примерно вдвое быстрее
 ruff check . && ruff format --check . && mypy
 alembic upgrade head && alembic check

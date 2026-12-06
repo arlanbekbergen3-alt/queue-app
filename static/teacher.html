@@ -77,6 +77,12 @@
   kbd { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:1px 7px; font:inherit; font-size:14px; font-weight:700; }
   .work { border:2px solid var(--ok); border-radius:14px; padding:14px; margin:14px 0; }
   .work .head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .notes { margin:8px 0 4px; display:grid; gap:6px; }
+  .notes .note { display:flex; gap:8px; align-items:flex-start; justify-content:space-between; background:var(--badge-warn-bg); color:var(--badge-warn-fg); border-radius:10px; padding:8px 10px; }
+  .notes .note .when { font-size:.85em; }
+  .notes .note .text { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .notes .add { display:flex; gap:6px; }
+  .notes .add input { flex:1; min-width:0; }
   .wtimer { font-size:28px; font-weight:800; font-variant-numeric:tabular-nums; }
   .wtimer.warn { color:var(--warn); }
   .wtimer.bad { color:var(--bad); }
@@ -305,6 +311,7 @@
       <pre class="hidden" id="lottery-log" style="white-space:pre-wrap"></pre>
       <div class="work hidden" id="work-card">
         <div class="head"><strong id="work-who"></strong><span class="wtimer" id="work-timer"></span></div>
+        <div class="notes" id="work-notes"></div>
         <div id="work-body"></div>
         <div class="err" id="work-err"></div>
       </div>
@@ -346,6 +353,9 @@ const API = "/api/v1";
 const TOKEN_KEY = "queue-teacher-token";
 const POLL_MS = 3000;
 const MESSAGES = {
+  notes_limit: "У студента слишком много заметок, удалите старые",
+  note_not_found: "Заметка не найдена",
+  entry_without_student: "Эта запись не связана со студентом",
   undo_stale: "Это действие уже нельзя отменить: со студентом что-то произошло после него",
   undo_expired: "Время на отмену вышло",
   undo_graded: "Сдача уже оценена: исправьте её через правку протокола",
@@ -929,7 +939,7 @@ function renderQueue(queue) {
       el("td", {}, entry.name),
       el("td", {}, labels[entry.status] || entry.status,
         entry.ready_now && entry.status === "waiting" ? el("span", { class: "tag ready" }, "готов сразу") : "",
-        entry.not_ready ? el("span", { class: "tag" }, "не готов") : "",
+        entry.not_ready ? el("span", { class: "tag" }, entry.not_ready_until ? "отошёл до " + clockTime(entry.not_ready_until) : "не готов") : "",
         entry.not_ready_count ? el("span", { class: "muted" }, " ×" + entry.not_ready_count) : ""),
       buttons));
   }
@@ -1165,6 +1175,52 @@ async function skipWork() {
   }
 }
 
+// Notes about the student for the next time (DECISIONS.md, item 58).
+async function loadNotes(entryId) {
+  const box = $("work-notes");
+  box.replaceChildren();
+  let data;
+  try {
+    data = await request("/sessions/" + current + "/entries/" + entryId + "/notes");
+  } catch {
+    return;
+  }
+  if (!work.entry || work.entry.id !== entryId) return;
+  renderNotes(entryId, data);
+}
+
+function renderNotes(entryId, data) {
+  const box = $("work-notes");
+  box.replaceChildren();
+  for (const note of data.notes) {
+    box.append(el("div", { class: "note" },
+      el("div", {},
+        el("div", { class: "text" }, "📝 " + note.text),
+        el("div", { class: "when" }, note.context || new Date(note.created_at).toLocaleDateString())),
+      el("button", { class: "ghost", onclick: () => notesAction(entryId, async () => {
+        await request("/notes/" + note.id, { method: "PATCH", body: JSON.stringify({ resolved: true }) });
+      }) }, "Выполнено")));
+  }
+  if (!data.student_id) return;
+  const input = el("input", { maxlength: "500", placeholder: "Заметка на следующий раз", "aria-label": "Заметка на следующий раз" });
+  const save = () => notesAction(entryId, async () => {
+    const text = input.value.trim();
+    if (!text) return;
+    await request("/sessions/" + current + "/entries/" + entryId + "/notes", { method: "POST", body: JSON.stringify({ text }) });
+  });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+  box.append(el("div", { class: "add" }, input, el("button", { class: "ghost", onclick: save }, "Запомнить")));
+}
+
+async function notesAction(entryId, action) {
+  try {
+    await action();
+    await loadNotes(entryId);
+  } catch (error) {
+    workError(error.message);
+  }
+}
+
 async function updateWork(queue) {
   const called = queue.entries.find((e) => e.status === "called");
   const card = $("work-card");
@@ -1195,6 +1251,7 @@ async function updateWork(queue) {
   work.checks = {};
   work.rules = { reason: false, deviation: false, minReason: 5 };
   $("work-who").textContent = "Сейчас отвечает: №" + called.ticket + " " + called.name;
+  loadNotes(called.id);
   const body = $("work-body");
   body.replaceChildren(el("div", { class: "muted" }, "Загрузка…"));
   let submission = null;

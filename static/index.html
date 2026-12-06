@@ -115,6 +115,12 @@
       <div class="muted small" id="perks-note"></div>
     </div>
     <button class="ghost hidden" id="notready-btn">Не готов, пропустите меня</button>
+    <div class="row hidden" id="pause-row" style="gap:6px;align-items:center;flex-wrap:wrap">
+      <span class="muted small">Отойду на</span>
+      <button class="ghost" data-pause="5">5 мин</button>
+      <button class="ghost" data-pause="10">10 мин</button>
+      <button class="ghost" data-pause="15">15 мин</button>
+    </div>
     <button class="hidden" id="ready-btn">Готов</button>
     <div class="muted small hidden" id="notready-note"></div>
     <button class="ghost" id="leave-btn">Выйти из очереди</button>
@@ -612,10 +618,16 @@ function render(entry) {
   const active = entry.status === "waiting" || entry.status === "called";
   const canDefer = entry.status === "waiting" && entry.session_status !== "closed";
   $("notready-btn").classList.toggle("hidden", !(canDefer && !entry.not_ready && entry.not_ready_left > 0));
+  $("pause-row").classList.toggle("hidden", !(canDefer && !entry.not_ready && entry.not_ready_left > 0));
   $("ready-btn").classList.toggle("hidden", !(entry.status === "waiting" && entry.not_ready));
+  $("ready-btn").textContent = entry.not_ready_until ? "Я вернулся" : "Готов";
   const note = $("notready-note");
   note.classList.toggle("hidden", entry.status !== "waiting");
-  note.textContent = entry.status !== "waiting" ? "" : entry.not_ready
+  const until = entry.not_ready_until ? new Date(entry.not_ready_until) : null;
+  const hhmm = (d) => String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  note.textContent = entry.status !== "waiting" ? "" : until
+    ? "Пауза до " + hhmm(until) + ": вас пропускают. Потом вы сами вернётесь на место по своему номеру, раньше — кнопка «Я вернулся»."
+    : entry.not_ready
     ? "Нажмите «Готов», и вы вернётесь на место по своему номеру. Осталось отметок «не готов»: " + entry.not_ready_left
     : entry.not_ready_left > 0 ? "Осталось отметок «не готов»: " + entry.not_ready_left
     : "Отметки «не готов» в этой сессии закончились";
@@ -637,7 +649,9 @@ function render(entry) {
   } else if (entry.status === "waiting") {
     $("position").textContent = entry.position;
     $("position-label").textContent = "ваше место в очереди";
-    if (entry.not_ready) addMessage("Вы отметили «не готов»: вас вызовут после тех, кто готов", "warn");
+    if (entry.not_ready) addMessage(entry.not_ready_until
+      ? "Вы отошли: пока идёт пауза, вас пропускают"
+      : "Вы отметили «не готов»: вас вызовут после тех, кто готов", "warn");
     else if (entry.position === 1 && entry.people_ahead === 0) addMessage("Вы следующий — подходите к аудитории", "warn");
     if (entry.session_status === "closed") addMessage("Сессия закрыта преподавателем", "warn");
   } else if (entry.status === "called") {
@@ -897,14 +911,15 @@ async function loadHistory(box) {
   }
 }
 
-async function setReadiness(path) {
+async function setReadiness(path, minutes) {
   if (!state) return;
-  $("notready-btn").disabled = true;
-  $("ready-btn").disabled = true;
+  const buttons = [$("notready-btn"), $("ready-btn"), ...document.querySelectorAll("[data-pause]")];
+  buttons.forEach((b) => { b.disabled = true; });
   try {
     const entry = await request("/" + encodeURIComponent(state.code) + path, {
       method: "POST",
-      headers: { "X-Entry-Token": state.token },
+      headers: minutes ? { "X-Entry-Token": state.token, "Content-Type": "application/json" } : { "X-Entry-Token": state.token },
+      body: minutes ? JSON.stringify({ minutes }) : undefined,
     });
     $("queue-err").textContent = "";
     render(entry);
@@ -913,8 +928,7 @@ async function setReadiness(path) {
     $("queue-err").textContent = error.message;
     poll();
   } finally {
-    $("notready-btn").disabled = false;
-    $("ready-btn").disabled = false;
+    buttons.forEach((b) => { b.disabled = false; });
   }
 }
 
@@ -1021,6 +1035,8 @@ $("join-btn").addEventListener("click", join);
 $("leave-btn").addEventListener("click", leave);
 $("notready-btn").addEventListener("click", () => setReadiness("/not-ready"));
 $("ready-btn").addEventListener("click", () => setReadiness("/ready"));
+document.querySelectorAll("[data-pause]").forEach((b) =>
+  b.addEventListener("click", () => setReadiness("/not-ready", Number(b.dataset.pause))));
 $("readynow-btn").addEventListener("click", setPriority);
 $("code").addEventListener("input", previewSession);
 $("code").addEventListener("input", offerQuickJoin);

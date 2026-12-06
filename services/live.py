@@ -33,6 +33,7 @@ class EntryInfo:
     not_ready: bool = False
     not_ready_count: int = 0
     ready_now: bool = False
+    not_ready_until: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,7 @@ class Snapshot:
                 e.not_ready,
                 e.not_ready_count,
                 e.ready_now,
+                e.not_ready_until,
             )
             for e in entries
         )
@@ -117,6 +119,7 @@ class Snapshot:
             session_status=self.status,
             not_ready=entry.not_ready,
             not_ready_count=entry.not_ready_count,
+            not_ready_until=entry.not_ready_until,
             ready_now=entry.ready_now,
             flags=self.flags,
             called_at=self.called.called_at if self.called else None,
@@ -141,6 +144,7 @@ class Snapshot:
                     called_at=e.called_at,
                     not_ready=e.not_ready,
                     not_ready_count=e.not_ready_count,
+                    not_ready_until=e.not_ready_until if e.not_ready else None,
                     ready_now=e.ready_now,
                 )
                 for e in self.entries
@@ -369,6 +373,7 @@ class LiveGateway:
             session_status=service_row.session_status,
             not_ready=service_row.not_ready,
             not_ready_count=service_row.not_ready_count,
+            not_ready_until=service_row.not_ready_until,
             ready_now=service_row.ready_now,
             called_at=service_row.called_at,
             served_count=service_row.served_count,

@@ -73,6 +73,7 @@ _STUDENT_VIEW = (
         EntryORM.status,
         EntryORM.not_ready,
         EntryORM.not_ready_count,
+        EntryORM.not_ready_until,
         EntryORM.ready_now,
         QueueSessionORM.status.label("session_status"),
         QueueSessionORM.join_open,
@@ -259,6 +260,34 @@ class QueueRepository:
             EntryORM.session_id == session_id, EntryORM.status == EntryStatus.CALLED
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def release_expired_pauses(
+        self, now: datetime, session_id: str | None = None
+    ) -> list[str]:
+        """Ends every pause whose time is up; returns the codes of the sessions it touched.
+
+        The student goes back to the place of their number: the order is (not_ready, sort_order)
+        and sort_order never changed (DECISIONS.md, item 57).
+        """
+        stmt = (
+            update(EntryORM)
+            .where(
+                EntryORM.not_ready_until.is_not(None),
+                EntryORM.not_ready_until <= now,
+            )
+            .values(not_ready=False, not_ready_until=None)
+            .returning(EntryORM.session_id)
+            .execution_options(synchronize_session=False)
+        )
+        if session_id is not None:
+            stmt = stmt.where(EntryORM.session_id == session_id)
+        ids = set((await self.db.execute(stmt)).scalars().all())
+        if not ids:
+            return []
+        codes = await self.db.execute(
+            select(QueueSessionORM.code).where(QueueSessionORM.id.in_(ids))
+        )
+        return list(codes.scalars().all())
 
     async def next_waiting(self, session_id: str) -> EntryORM | None:
         stmt = (

@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     SESSION_AUTO_CLOSE_HOURS: float = Field(default=6.0, ge=0)
     SESSION_REAPER_INTERVAL_SECONDS: int = Field(default=60, ge=1)
     NOT_READY_MAX_PER_SESSION: int = Field(default=2, ge=0, le=10)
+    PAUSE_SWEEP_SECONDS: int = Field(default=15, ge=1, le=300)
     UNDO_WINDOW_SECONDS: int = Field(default=20, ge=5, le=120)
     # Web Push (DECISIONS.md, item 56): off until both keys are set.
     # Keys: python -m services.webpush. VAPID_SUBJECT is a contact for the push services.

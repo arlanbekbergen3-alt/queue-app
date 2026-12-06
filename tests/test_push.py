@@ -198,3 +198,31 @@ def test_half_configured_keys_are_refused_at_start():
         Settings(VAPID_PUBLIC_KEY="x", VAPID_PRIVATE_KEY="")
     with pytest.raises(ValueError, match="VAPID_SUBJECT"):
         Settings(VAPID_PUBLIC_KEY="x", VAPID_PRIVATE_KEY="y", VAPID_SUBJECT="admin")
+
+
+@pytest.mark.asyncio
+async def test_a_student_back_from_a_pause_is_told_again_that_they_are_next(
+    client, make_teacher, make_session, join, pushed
+):
+    sent, _ = pushed
+    headers = await make_teacher("push_pause")
+    code = await make_session(headers)
+    anna = await join(code, "Anna")
+    boris = await join(code, "Boris")
+    a_key, a_sub = browser()
+    b_key, b_sub = browser()
+    await subscribe(client, code, anna["token"], a_sub)
+    await subscribe(client, code, boris["token"], b_sub)
+    await dispatcher.wait()
+
+    anna_headers = {"X-Entry-Token": anna["token"]}
+    await client.post(f"{S}/{code}/not-ready", headers=anna_headers, json={"minutes": 5})
+    await dispatcher.wait()
+    await client.post(f"{S}/{code}/ready", headers=anna_headers)
+    await dispatcher.wait()
+
+    def who(message):
+        mine = message.endpoint == a_sub["endpoint"]
+        return ("Anna" if mine else "Boris", opened(message, a_key if mine else b_key)["kind"])
+
+    assert [who(m) for m in sent] == [("Anna", "next"), ("Boris", "next"), ("Anna", "next")]

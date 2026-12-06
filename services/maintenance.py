@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 # pg_advisory_lock keys: with several processes only one runs each background job.
 REAPER_LOCK = 724_001
 RETENTION_LOCK = 724_002
+PAUSE_LOCK = 724_003
 
 
 @asynccontextmanager
@@ -61,3 +62,27 @@ async def reaper_loop(
                     await close_idle_sessions(factory, hours)
         except Exception:
             logger.exception("Idle session cleanup failed")
+
+
+async def release_expired_pauses(
+    factory: async_sessionmaker[AsyncSession], *, now: datetime | None = None
+) -> list[str]:
+    """ "Back in N minutes" ends by itself (DECISIONS.md, item 57). Calling the next student
+    does the same for its session, so this only keeps pages and the order current between calls."""
+    async with factory() as db:
+        codes = await QueueRepository(db).release_expired_pauses(now or datetime.now(UTC))
+        await db.commit()
+    for code in codes:
+        notify_changed(code)
+    return codes
+
+
+async def pause_loop(factory: async_sessionmaker[AsyncSession], interval_seconds: float) -> None:
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            async with single_runner(factory, PAUSE_LOCK) as mine:
+                if mine:
+                    await release_expired_pauses(factory)
+        except Exception:
+            logger.exception("Releasing expired pauses failed")

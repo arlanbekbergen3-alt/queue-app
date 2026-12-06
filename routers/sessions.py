@@ -10,6 +10,7 @@ from schemas.queue import (
     JoinIn,
     LotteryProofOut,
     MyEntryOut,
+    NotReadyIn,
     PresenceIn,
     PresenceOut,
     ReadyNowIn,
@@ -83,8 +84,10 @@ async def leave(code: str, token: EntryToken, service: QueueServiceDep):
 
 
 @router.post("/{code}/not-ready", response_model=MyEntryOut, dependencies=[Depends(limit_token)])
-async def not_ready(code: str, token: EntryToken, service: QueueServiceDep):
-    return await service.mark_not_ready(code, token)
+async def not_ready(
+    code: str, token: EntryToken, service: QueueServiceDep, data: NotReadyIn | None = None
+):
+    return await service.mark_not_ready(code, token, data.minutes if data else None)
 
 
 @router.post("/{code}/ready", response_model=MyEntryOut, dependencies=[Depends(limit_token)])

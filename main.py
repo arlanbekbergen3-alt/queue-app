@@ -32,6 +32,7 @@ from routers.auth import router as auth_router
 from routers.budget import router as budget_router
 from routers.history import router as history_router
 from routers.live import router as live_router
+from routers.notes import router as notes_router
 from routers.practice import router as practice_router
 from routers.protocol import router as protocol_router
 from routers.push import router as push_router
@@ -42,7 +43,7 @@ from routers.spaces import router as spaces_router
 from routers.templates import router as templates_router
 from services.ai_drafts import runtime as ai_runtime
 from services.live import hub, live_bus
-from services.maintenance import reaper_loop
+from services.maintenance import pause_loop, reaper_loop
 from services.practice import runtime as practice_runtime
 from services.push import dispatcher as push_dispatcher
 from services.retention import retention_loop
@@ -71,11 +72,13 @@ metrics.counter_source(
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     reaper = None
     retention = None
+    pauses = None
     try:
         await ai_runtime.sweep_interrupted()
     except Exception:
         logger.warning("Could not mark interrupted draft jobs", exc_info=True)
     live_bus.start()
+    pauses = asyncio.create_task(pause_loop(AsyncSessionLocal, settings.PAUSE_SWEEP_SECONDS))
     if settings.SESSION_AUTO_CLOSE_HOURS > 0:
         reaper = asyncio.create_task(
             reaper_loop(
@@ -95,14 +98,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        if retention is not None:
-            retention.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await retention
-        if reaper is not None:
-            reaper.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await reaper
+        for task in (retention, reaper, pauses):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         await ai_runtime.shutdown()
         await practice_runtime.shutdown()
         await live_bus.stop()
@@ -134,6 +134,7 @@ app.include_router(templates_router, prefix=API_V1_PREFIX)
 app.include_router(spaces_router, prefix=API_V1_PREFIX)
 app.include_router(roster_router, prefix=API_V1_PREFIX)
 app.include_router(push_router, prefix=API_V1_PREFIX)
+app.include_router(notes_router, prefix=API_V1_PREFIX)
 
 
 def _error(status: int, detail: str, code: str, headers: dict | None = None, **extra):

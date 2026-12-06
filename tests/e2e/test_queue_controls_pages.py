@@ -67,6 +67,39 @@ def test_defer_button_disappears_when_the_limit_is_used_up(page: Page, open_sess
     expect(page.locator("#notready-note")).to_contain_text("закончились")
 
 
+def test_a_student_steps_out_for_ten_minutes_and_the_teacher_sees_until_when(
+    page: Page, browser, live_server, open_session
+):
+    session = open_session()
+    code = session["code"]
+    student_join(page, code, "Анна Иванова")
+    other = browser.new_context(base_url=live_server)
+    other_page = other.new_page()
+    student_join(other_page, code, "Борис Петров")
+    expect(page.locator("#position")).to_have_text("1", timeout=SLOW)
+
+    teacher_ctx = browser.new_context(base_url=live_server)
+    teacher = teacher_ctx.new_page()
+    teacher_login(teacher, session["username"], session["password"])
+    teacher.get_by_role("button", name=code).click()
+    expect(row(teacher, "Анна Иванова")).to_be_visible(timeout=SLOW)
+
+    page.get_by_role("button", name="10 мин").click()
+    expect(page.locator("#notready-note")).to_contain_text("Пауза до", timeout=SLOW)
+    expect(page.locator("#ready-btn")).to_have_text("Я вернулся")
+    expect(page.locator("#pause-row")).to_be_hidden()
+    expect(page.locator("#position")).to_have_text("2", timeout=SLOW)
+    expect(row(teacher, "Анна Иванова")).to_contain_text("отошёл до", timeout=SLOW)
+    expect_order(teacher, ["Борис Петров", "Анна Иванова"])
+
+    page.click("#ready-btn")
+    expect(page.locator("#position")).to_have_text("1", timeout=SLOW)
+    expect(row(teacher, "Анна Иванова")).not_to_contain_text("отошёл", timeout=SLOW)
+    expect(page.locator("#pause-row")).to_be_visible()
+    for ctx in (other, teacher_ctx):
+        ctx.close()
+
+
 def test_a_mistaken_call_is_taken_back_with_the_undo_bar_and_the_student_sees_it(
     page: Page, browser, live_server, open_session
 ):

@@ -123,7 +123,7 @@ stateDiagram-v2
 | `POST /assignments/{id}/ai/draft`, `GET /ai/jobs/{id}`, `POST /ai/jobs/{id}/approve`, `GET /ai/status` | преподаватель | черновик банка от модели (фоновая задача), утверждение |
 | `GET /practice/{code}`, `POST /practice/{code}/check`, `GET /practice/{code}/jobs/{id}` | студент | тренировка (не оценка) |
 | `GET /assignments/{id}/analytics`, `GET /sessions/{code}/analytics` | преподаватель | агрегаты и выбросы по длительности |
-| `POST /sessions/{code}/not-ready`, `POST /sessions/{code}/ready` | студент (`X-Entry-Token`) | «Не готов, пропустите меня» и возврат по своему номеру |
+| `POST /sessions/{code}/not-ready`, `POST /sessions/{code}/ready` | студент (`X-Entry-Token`) | «Не готов, пропустите меня» и возврат по своему номеру; с `{"minutes": 5, 10 или 15}` пауза, которая кончается сама |
 | `PUT /sessions/{code}/registration` | преподаватель | открыть или закрыть запись («Запись закрыта») |
 | `GET /students`, `GET /students/{id}`, `POST /students/{id}/merge`, `POST /submissions/{id}/student` | преподаватель | история студента, ручное объединение и разделение записей |
 | `GET /sessions/{code}/me/history` | студент (`X-Entry-Token`) | свои завершённые попытки |

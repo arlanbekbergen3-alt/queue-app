@@ -21,7 +21,7 @@ from core.config import settings
 from core.events import add_listener
 from core.exceptions import ConflictError, UnprocessableError
 from db.database import AsyncSessionLocal
-from models.entry import EntryORM
+from models.entry import EntryORM, EntryStatus
 from models.push import PushSubscriptionORM
 from models.queue_session import SessionStatus
 from repositories.queue import QueueRepository
@@ -177,8 +177,24 @@ class PushDispatcher:
                 targets += await self._claim(db, "called", called.id)
             order_known = session.order_mode != "lottery" or session.lottery_at is not None
             first = await repo.next_waiting(session.id) if order_known else None
-            if first is not None and not first.not_ready:
-                targets += await self._claim(db, "next", first.id)
+            next_id = first.id if first is not None and not first.not_ready else None
+            if next_id is not None:
+                targets += await self._claim(db, "next", next_id)
+            # Whoever is no longer first (a pause, "Вперёд" for someone else) is told again
+            # when they are first once more.
+            waiting = select(EntryORM.id).where(
+                EntryORM.session_id == session.id, EntryORM.status == EntryStatus.WAITING
+            )
+            if next_id is not None:
+                waiting = waiting.where(EntryORM.id != next_id)
+            await db.execute(
+                update(PushSubscriptionORM)
+                .where(
+                    PushSubscriptionORM.last_kind == "next",
+                    PushSubscriptionORM.entry_id.in_(waiting),
+                )
+                .values(last_kind=None)
+            )
             await db.commit()
             title = session.title
         for target in targets:

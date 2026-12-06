@@ -93,6 +93,15 @@ class SummaryOut(BaseModel):
     grades: SummaryGradesOut | None
 
 
+PAUSE_MINUTES = (5, 10, 15)
+
+
+class NotReadyIn(BaseModel):
+    """minutes: "back in N minutes" (DECISIONS.md, item 57); without it, until "Готов"."""
+
+    minutes: Literal[5, 10, 15] | None = None
+
+
 class PushKeysIn(BaseModel):
     p256dh: str = Field(min_length=80, max_length=100)
     auth: str = Field(min_length=16, max_length=40)
@@ -241,6 +250,7 @@ class MyEntryOut(BaseModel):
     session_status: str
     now_serving: NowServing | None
     not_ready: bool = False
+    not_ready_until: datetime | None = None
     not_ready_count: int = 0
     not_ready_left: int = 0
     ready_now: bool = False
@@ -261,6 +271,7 @@ class TeacherEntryOut(BaseModel):
     joined_at: datetime
     called_at: datetime | None
     not_ready: bool = False
+    not_ready_until: datetime | None = None
     not_ready_count: int = 0
     ready_now: bool = False
 

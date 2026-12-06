@@ -32,6 +32,11 @@ class EntryORM(Base):
         UniqueConstraint("session_id", "token_hash", name="uq_entries_session_token"),
         Index("ix_entries_session_status_sort", "session_id", "status", "sort_order"),
         Index(
+            "ix_entries_not_ready_until",
+            "not_ready_until",
+            postgresql_where=text("not_ready_until IS NOT NULL"),
+        ),
+        Index(
             "uq_entries_waiting_sort_order",
             "session_id",
             "sort_order",
@@ -67,6 +72,8 @@ class EntryORM(Base):
     not_ready_count: Mapped[int] = mapped_column(
         Integer, default=0, server_default=text("0"), nullable=False
     )
+    # "Back in N minutes" (DECISIONS.md, item 57): when set, not_ready ends by itself then.
+    not_ready_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     student_id: Mapped[str | None] = mapped_column(
         ForeignKey("students.id", ondelete="SET NULL"), nullable=True, index=True
     )

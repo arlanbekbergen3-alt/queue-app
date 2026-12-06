@@ -144,6 +144,7 @@ def build_student_view(
     session_status: str,
     not_ready: bool = False,
     not_ready_count: int = 0,
+    not_ready_until: datetime | None = None,
     ready_now: bool = False,
     flags: QueueFlags | None = None,
     called_at: datetime | None = None,
@@ -180,6 +181,7 @@ def build_student_view(
             else None
         ),
         not_ready=not_ready and status == EntryStatus.WAITING,
+        not_ready_until=not_ready_until if not_ready and status == EntryStatus.WAITING else None,
         not_ready_count=not_ready_count,
         not_ready_left=max(0, settings.NOT_READY_MAX_PER_SESSION - not_ready_count),
         ready_now=ready_now and status == EntryStatus.WAITING,
@@ -475,7 +477,9 @@ class QueueService:
         entry = await self.repo.get_entry(session.id, entry.id) or entry
         return session, entry
 
-    async def mark_not_ready(self, code: str, token: str) -> MyEntryOut:
+    async def mark_not_ready(self, code: str, token: str, minutes: int | None = None) -> MyEntryOut:
+        """Skip me for now. With minutes, the pause ends by itself (DECISIONS.md, item 57);
+        changing the length of a pause that is already on spends no extra mark."""
         session, entry = await self._locked_entry(code, token)
         if session.status != SessionStatus.OPEN:
             raise ConflictError("Сессия закрыта", code="session_closed")
@@ -483,6 +487,8 @@ class QueueService:
             raise ConflictError(
                 "Отметить «не готов» можно, только пока вы ждёте в очереди", code="not_waiting"
             )
+        until = datetime.now(UTC) + timedelta(minutes=minutes) if minutes else None
+        changed = until != entry.not_ready_until
         if not entry.not_ready:
             if entry.not_ready_count >= settings.NOT_READY_MAX_PER_SESSION:
                 raise ConflictError(
@@ -490,6 +496,9 @@ class QueueService:
                 )
             entry.not_ready = True
             entry.not_ready_count += 1
+            changed = True
+        if changed:
+            entry.not_ready_until = until
             await self.db.commit()
             notify_changed(session.code)
         return await self._view(entry.id)
@@ -502,6 +511,7 @@ class QueueService:
             )
         if entry.not_ready:
             entry.not_ready = False
+            entry.not_ready_until = None
             await self.db.commit()
             notify_changed(session.code)
         return await self._view(entry.id)
@@ -595,11 +605,15 @@ class QueueService:
         self._check_order_defined(session)
         if await self.repo.get_called(session.id) is not None:
             raise ConflictError("Finish the current student first", code="already_serving")
+        now = datetime.now(UTC)
+        await self.repo.release_expired_pauses(now, session.id)
         entry = await self.repo.next_waiting(session.id)
         if entry is None:
             raise ConflictError("Queue is empty", code="queue_empty")
+        await self.db.refresh(entry)
         entry.status = EntryStatus.CALLED
-        entry.called_at = datetime.now(UTC)
+        entry.called_at = now
+        entry.not_ready_until = None
         await start_submission(self.db, session, entry)
         await self.db.commit()
         notify_changed(session.code)
@@ -710,6 +724,7 @@ class QueueService:
             raise ConflictError("Session is closed", code="session_closed")
         entry.sort_order = await self.repo.allocate_ticket(session.id)
         entry.not_ready = False
+        entry.not_ready_until = None
         entry.status = EntryStatus.WAITING
         entry.called_at = None
         entry.finished_at = None
@@ -728,10 +743,12 @@ class QueueService:
             lowest = await self.repo.min_waiting_sort_order(session.id)
             entry.sort_order = (lowest if lowest is not None else entry.sort_order) - 1
             entry.not_ready = False
+            entry.not_ready_until = None
             await self.db.commit()
             notify_changed(session.code)
         elif entry.not_ready:
             entry.not_ready = False
+            entry.not_ready_until = None
             await self.db.commit()
             notify_changed(session.code)
         return TeacherEntryOut.model_validate(entry)
@@ -937,6 +954,7 @@ class QueueService:
             session_status=row.session_status,
             not_ready=row.not_ready,
             not_ready_count=row.not_ready_count,
+            not_ready_until=row.not_ready_until,
             ready_now=row.ready_now,
             called_at=row.called_at,
             served_count=row.served_count,

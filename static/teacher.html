@@ -929,7 +929,7 @@ function renderQueue(queue) {
       el("td", {}, entry.name),
       el("td", {}, labels[entry.status] || entry.status,
         entry.ready_now && entry.status === "waiting" ? el("span", { class: "tag ready" }, "готов сразу") : "",
-        entry.not_ready ? el("span", { class: "tag" }, "не готов") : "",
+        entry.not_ready ? el("span", { class: "tag" }, entry.not_ready_until ? "отошёл до " + clockTime(entry.not_ready_until) : "не готов") : "",
         entry.not_ready_count ? el("span", { class: "muted" }, " ×" + entry.not_ready_count) : ""),
       buttons));
   }

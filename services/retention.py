@@ -11,6 +11,7 @@ from core.config import settings
 from core.metrics import metrics
 from db.database import AsyncSessionLocal, engine
 from models.entry import EntryORM
+from models.note import StudentNoteORM
 from models.queue_session import QueueSessionORM, SessionStatus
 from models.student import StudentORM
 from services.maintenance import RETENTION_LOCK, single_runner
@@ -24,6 +25,7 @@ BATCH_SIZE = 100
 class PurgeResult:
     sessions: int
     students: int
+    notes: int = 0
 
 
 def _expired(cutoff: datetime):
@@ -60,7 +62,14 @@ async def purge_closed_sessions(
                     select(func.count()).select_from(StudentORM).where(*_orphans(cutoff))
                 )
             ).scalar_one()
-            return PurgeResult(sessions, students)
+            notes = (
+                await db.execute(
+                    select(func.count())
+                    .select_from(StudentNoteORM)
+                    .where(StudentNoteORM.created_at < cutoff)
+                )
+            ).scalar_one()
+            return PurgeResult(sessions, students, notes)
         sessions = 0
         while True:
             ids = list(
@@ -86,8 +95,15 @@ async def purge_closed_sessions(
             delete(StudentORM).where(*_orphans(cutoff)).returning(StudentORM.id)
         )
         students = len(removed.all())
+        # Notes about a person (DECISIONS.md, item 58) live no longer than the sessions do.
+        gone = await db.execute(
+            delete(StudentNoteORM)
+            .where(StudentNoteORM.created_at < cutoff)
+            .returning(StudentNoteORM.id)
+        )
+        notes = len(gone.all())
         await db.commit()
-    return PurgeResult(sessions, students)
+    return PurgeResult(sessions, students, notes)
 
 
 async def retention_loop(
@@ -103,12 +119,14 @@ async def retention_loop(
         except Exception:
             logger.exception("Retention cleanup failed")
             continue
-        if result.sessions or result.students:
+        if result.sessions or result.students or result.notes:
             metrics.inc("sessions_purged_total", result.sessions)
             logger.info(
-                "Retention: removed %d closed sessions and %d unused students (older than %d days)",
+                "Retention: removed %d closed sessions, %d unused students and %d notes"
+                " (older than %d days)",
                 result.sessions,
                 result.students,
+                result.notes,
                 days,
             )
 
@@ -136,8 +154,8 @@ def main(argv: list[str] | None = None) -> int:
     result = asyncio.run(_run(days, args.apply))
     verb = "removed" if args.apply else "would remove"
     print(
-        f"{verb}: {result.sessions} closed sessions and {result.students} unused student records"
-        f" older than {days} days"
+        f"{verb}: {result.sessions} closed sessions, {result.students} unused student records"
+        f" and {result.notes} student notes older than {days} days"
     )
     return 0
 

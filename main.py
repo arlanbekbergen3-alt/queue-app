@@ -32,6 +32,7 @@ from routers.auth import router as auth_router
 from routers.budget import router as budget_router
 from routers.history import router as history_router
 from routers.live import router as live_router
+from routers.notes import router as notes_router
 from routers.practice import router as practice_router
 from routers.protocol import router as protocol_router
 from routers.push import router as push_router
@@ -133,6 +134,7 @@ app.include_router(templates_router, prefix=API_V1_PREFIX)
 app.include_router(spaces_router, prefix=API_V1_PREFIX)
 app.include_router(roster_router, prefix=API_V1_PREFIX)
 app.include_router(push_router, prefix=API_V1_PREFIX)
+app.include_router(notes_router, prefix=API_V1_PREFIX)
 
 
 def _error(status: int, detail: str, code: str, headers: dict | None = None, **extra):

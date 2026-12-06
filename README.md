@@ -105,6 +105,7 @@ stateDiagram-v2
 | `GET /sessions/{code}/queue` | преподаватель | активные записи |
 | `GET /sessions/{code}/queue/events` | преподаватель | поток SSE очереди |
 | `POST /sessions/{code}/next` | преподаватель | вызвать следующего |
+| `GET/POST /sessions/{code}/entries/{id}/notes`, `GET/POST /students/{id}/notes`, `PATCH/DELETE /notes/{id}` | преподаватель | заметки о студенте на следующий раз |
 | `POST /sessions/{code}/entries/{id}/undo` | преподаватель | отменить вызов, «Сдал» или пропуск в течение 20 с |
 | `GET /sessions/{code}/summary` | преподаватель | итоги занятия |
 | `GET /push/key`, `PUT/DELETE /sessions/{code}/push` | студент (`X-Entry-Token`) | push-уведомления «Вы следующий», «Вас вызвали»; выключены без `VAPID_*` |

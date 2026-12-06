@@ -1,5 +1,6 @@
 from models.ai import AIJobORM
 from models.entry import EntryORM
+from models.note import StudentNoteORM
 from models.protocol import (
     AssignmentORM,
     AuditLogORM,
@@ -41,6 +42,7 @@ __all__ = [
     "ScoreORM",
     "SessionEventORM",
     "SubmissionORM",
+    "StudentNoteORM",
     "StudentORM",
     "SubmissionQuestionORM",
     "UserORM",

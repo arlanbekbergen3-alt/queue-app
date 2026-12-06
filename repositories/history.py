@@ -1,9 +1,10 @@
 from collections.abc import Sequence
 
-from sqlalchemy import Row, func, select
+from sqlalchemy import Row, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.entry import EntryORM
+from models.note import StudentNoteORM
 from models.protocol import (
     AssignmentORM,
     CriterionORM,
@@ -155,6 +156,11 @@ class HistoryRepository:
         entries = select(EntryORM).where(EntryORM.student_id == source_id)
         for entry in (await self.db.execute(entries)).scalars():
             entry.student_id = target_id
+        await self.db.execute(
+            update(StudentNoteORM)
+            .where(StudentNoteORM.student_id == source_id)
+            .values(student_id=target_id)
+        )
         children = select(StudentORM).where(StudentORM.merged_into_id == source_id)
         for child in (await self.db.execute(children)).scalars():
             child.merged_into_id = target_id

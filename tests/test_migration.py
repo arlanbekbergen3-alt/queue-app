@@ -789,3 +789,33 @@ async def test_pause_end_column_is_empty_for_old_entries_and_rolls_back(migratio
         )
     assert "not_ready_until" not in columns
     await alembic_async("upgrade", "head")
+
+
+@pytest.mark.asyncio
+async def test_student_notes_go_with_the_student_and_the_table_rolls_back(migration_engine):
+    await alembic_async("upgrade", "f5a6b7c8d9e0")
+    async with migration_engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO users (id, username, password_hash) VALUES ('u1', 't', 'x')")
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO students (id, teacher_id, group_key, name_key, display_name,"
+                " auto_link, created_at) VALUES ('st1', 'u1', '', 'n', 'N', true, now())"
+            )
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO student_notes (id, student_id, teacher_id, text, created_at)"
+                " VALUES ('n1', 'st1', 'u1', 'note', now())"
+            )
+        )
+        await conn.execute(text("DELETE FROM students WHERE id = 'st1'"))
+        left = (await conn.execute(text("SELECT count(*) FROM student_notes"))).scalar_one()
+    assert left == 0
+
+    await alembic_async("downgrade", "e4f5a6b7c8d9")
+    async with migration_engine.connect() as conn:
+        exists = (await conn.execute(text("SELECT to_regclass('student_notes')"))).scalar_one()
+    assert exists is None
+    await alembic_async("upgrade", "head")

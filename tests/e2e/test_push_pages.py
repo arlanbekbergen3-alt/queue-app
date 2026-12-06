@@ -51,7 +51,7 @@ def test_a_student_turns_on_notifications_and_the_server_keeps_the_subscription(
     page.reload()
     expect(page.locator("#push-on")).to_be_checked(timeout=SLOW)
     page.uncheck("#push-on")
-    expect(page.locator("#push-note")).to_be_hidden(timeout=SLOW)
+    expect(page.locator("#push-note")).to_contain_text("выключены", timeout=SLOW)
     page.reload()
     expect(page.locator("#push-on")).not_to_be_checked(timeout=SLOW)
     context.close()

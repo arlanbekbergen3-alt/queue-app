@@ -150,7 +150,6 @@ async def test_a_repeated_complete_with_the_same_key_returns_the_saved_result(cl
 
     assert first.status_code == 200 and again.status_code == 200
     assert again.json()["total_points"] == first.json()["total_points"] == 4
-    # two criteria and the comment, written once
     assert len(await complete_entries(client, ctx, sub)) == 3
 
 

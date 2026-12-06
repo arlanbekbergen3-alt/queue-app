@@ -60,7 +60,6 @@ def parse_names(text: str, limit: int) -> tuple[list[str], list[RosterSkippedOut
 
 
 def matches(name: str, typed: str) -> bool:
-    """Typed text is the start of the whole name or of any of its words."""
     return name_key(name).startswith(typed) or any(
         name_key(word).startswith(typed) for word in name.split()
     )
@@ -170,11 +169,6 @@ class RosterService:
     async def public(
         self, session_id: str, teacher_id: str, group: str | None, only: bool, query: str = ""
     ) -> PublicRosterOut:
-        """Free names of the list that match what the student typed.
-
-        The whole list is never sent: without at least SEARCH_MIN_CHARS letters the answer
-        holds only how many names are still free, and a search returns at most SEARCH_LIMIT.
-        """
         names = await self.names(teacher_id, group) if group else []
         if not names:
             return PublicRosterOut(names=[], only=only)

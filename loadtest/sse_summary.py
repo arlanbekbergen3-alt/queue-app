@@ -1,9 +1,3 @@
-"""Table of DRIVER=sse runs (inv_run.sh): latencies from the driver, CPU from docker stats
-and, for one process, event loop lag and pool waits from the in-process probe.
-
-    python loadtest/sse_summary.py sse1204-snap-r1 sse1204-nosnap-r1 ...
-"""
-
 import csv
 import json
 import sys

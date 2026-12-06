@@ -15,7 +15,6 @@ from services.webpush import (
     vapid_headers,
 )
 
-# RFC 8291, Appendix A.
 PLAINTEXT = b"When I grow up, I want to be a watermelon"
 AS_PRIVATE = "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"
 UA_PRIVATE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"
@@ -32,7 +31,6 @@ EXPECTED = (
 
 
 def decrypt(body: bytes, ua_private: str, auth: str) -> bytes:
-    """The browser's side, written from the RFC, to check messages with random keys."""
     salt, rs, idlen = body[:16], int.from_bytes(body[16:20], "big"), body[20]
     as_bytes = body[21 : 21 + idlen]
     assert rs == 4096

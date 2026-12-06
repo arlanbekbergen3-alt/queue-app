@@ -9,8 +9,6 @@ import httpx
 BASE = os.environ.get("BASE_URL", "http://localhost:8000")
 INVITE = os.environ["TEACHER_INVITE_CODE"]
 STUDENTS = int(os.environ.get("STUDENTS", "300"))
-# Several groups at once (KNOWN_ISSUES.md, item 46): each session has its own teacher and
-# STUDENTS students; propagation is measured per session, from that teacher's action.
 SESSIONS = int(os.environ.get("SESSIONS", "1"))
 ARRIVAL = float(os.environ.get("ARRIVAL_SECONDS", "60"))
 DURATION = float(os.environ.get("DURATION_SECONDS", "240"))

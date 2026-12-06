@@ -1,5 +1,3 @@
-"""'Back in N minutes': a not-ready mark that ends by itself (DECISIONS.md, item 57)."""
-
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -20,7 +18,6 @@ async def pause(client, code, student, minutes):
 
 
 async def expire(code, name):
-    """Moves the end of one student's pause into the past, as if the minutes had gone by."""
     async with TestingSessionLocal() as db:
         await db.execute(
             text(

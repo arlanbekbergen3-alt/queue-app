@@ -189,8 +189,6 @@ const $ = (id) => document.getElementById(id);
 let state = loadState();
 let timer = null;
 let failures = 0;
-// Alerts: "you are next" once, "you are called" with a repeat while the page is in the
-// background. Vibration alone is not enough: iPhone browsers have no navigator.vibrate.
 let alerted = "";
 const alerts = (() => {
   const SOUND_KEY = "queue-sound";
@@ -202,8 +200,6 @@ const alerts = (() => {
   let repeatTimer = null;
   let current = "";
   const soundOn = () => { try { return localStorage.getItem(SOUND_KEY) !== "off"; } catch { return true; } };
-  // unlock runs on pointerdown. Hiding the hint at once would move everything below it
-  // before the finger is lifted, and the tap would land on another element: wait it out.
   const showLockLater = () => setTimeout(showLock, 500);
   function unlock() {
     try {
@@ -363,8 +359,6 @@ async function showRoster(code, only) {
   $("roster-box").classList.remove("hidden");
   searchRoster();
 }
-// The page never gets the whole list (KNOWN_ISSUES, item 34): only up to 5 free names that
-// match at least two typed letters.
 async function searchRoster() {
   const code = rosterCode;
   const typed = $("name").value.trim();
@@ -417,9 +411,6 @@ async function previewSession() {
     $("presence-box").classList.toggle("hidden", !(info.presence_check === "rotating_code" && info.join_open && info.status === "open"));
   } catch {}
 }
-// The estimate counts down between updates, so a page left open does not keep showing the
-// minutes it got when it last heard from the server. While anyone is ahead it never drops
-// below a minute: the next update corrects it.
 let etaBase = null;
 let etaTimer = 0;
 function setEta(entry) {
@@ -681,9 +672,6 @@ function render(entry) {
   else if (resultLoaded) { resultLoaded = false; $("result").replaceChildren(); }
 }
 
-// Verifiable lottery (DECISIONS.md, item 55): before the draw the page shows and remembers
-// the hash of the session's secret seed; after the draw it checks the published seed against
-// the remembered hash and recomputes the order from it.
 let lotteryShown = "";
 function fingerprint(hash) {
   return hash.slice(0, 16).match(/.{4}/g).join(" ");
@@ -733,8 +721,6 @@ async function showLotteryProof(entry) {
   $("lottery-check").textContent = await lotteryVerdict(proof, remembered);
 }
 
-// Push notifications (DECISIONS.md, item 56). Off unless the server has VAPID keys and the
-// browser supports push; the choice is remembered and re-applied to the next entry.
 const PUSH_KEY = "queue-push";
 let pushInfo = null;
 let pushSynced = "";
@@ -775,7 +761,6 @@ async function showPush(active) {
   pushInfo = await pushInfo;
   if (!pushInfo.enabled) { row.classList.add("hidden"); return; }
   row.classList.remove("hidden");
-  // The box is set once per entry: renders come every few seconds and must not undo a click.
   const key = state.code + ":" + state.token;
   if (pushBusy || pushShown === key) return;
   pushShown = key;
@@ -803,6 +788,7 @@ async function togglePush(event) {
       pushSynced = state.code + ":" + state.token;
       pushNote("Включено: придёт уведомление, когда вы будете следующим и когда вас вызовут.");
     } else {
+      try { localStorage.setItem(PUSH_KEY, "0"); } catch {}
       const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.getSubscription();
       await request("/" + encodeURIComponent(state.code) + "/push", {
@@ -812,9 +798,11 @@ async function togglePush(event) {
         body: JSON.stringify({ endpoint: subscription ? subscription.endpoint : null }),
       });
       pushSynced = "";
+      pushNote("Уведомления выключены.");
     }
     try { localStorage.setItem(PUSH_KEY, on ? "1" : "0"); } catch {}
   } catch (error) {
+    if (!on) { try { localStorage.setItem(PUSH_KEY, "1"); } catch {} }
     event.target.checked = !on;
     pushNote(error.message || "Не удалось включить уведомления");
   } finally {
@@ -1063,8 +1051,6 @@ if (urlPresence) $("presence-code").value = urlPresence.replace(/[^0-9]/g, "").s
 const resumable = state && state.code && state.token && (!urlCode || state.code === urlCode.toUpperCase());
 if (resumable) { show("queue"); poll(); } else { show("join"); previewSession(); offerQuickJoin(); }
 
-// Installable page (DECISIONS.md, item 55). Chrome and Edge offer their own prompt, which the
-// button opens; Safari on iPhone has no prompt, so the page tells where the menu item is.
 let installPrompt = null;
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

@@ -1,11 +1,3 @@
-"""Live-update bus between processes: PostgreSQL LISTEN/NOTIFY.
-
-With one process (LIVE_BUS=memory) notify_changed() calls the local hub directly and this
-module is idle. With several, every process also sends the session code to the channel,
-and every other process refreshes its own hub when the code arrives. The payload carries
-the sender's id, so a process ignores its own messages (its hub was already told).
-"""
-
 import asyncio
 import contextlib
 import logging
@@ -22,7 +14,7 @@ APPLICATION_NAME = "queue-live-bus"
 HEALTH_CHECK_SECONDS = 15.0
 RECONNECT_MAX_SECONDS = 30.0
 QUEUE_MAX = 10_000
-_LOST = ""  # put into the outbox when the connection drops, to reconnect at once
+_LOST = ""
 
 
 def asyncpg_dsn(database_url: str) -> str:
@@ -83,13 +75,12 @@ class PostgresBus:
                 conn.add_termination_listener(lambda _conn: self._outbox.put_nowait(_LOST))
                 self.connected.set()
                 delay = 1.0
-                # Anything sent while we were not listening is lost: refresh everything.
                 self._on_reconnect()
                 while True:
                     try:
                         code = await asyncio.wait_for(self._outbox.get(), HEALTH_CHECK_SECONDS)
                     except TimeoutError:
-                        await conn.execute("SELECT 1")  # notices a silently dead connection
+                        await conn.execute("SELECT 1")
                         continue
                     if code == _LOST:
                         raise ConnectionError("the live bus connection was closed")

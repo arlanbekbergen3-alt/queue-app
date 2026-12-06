@@ -33,13 +33,6 @@ def draw_order(
     return order
 
 
-# Verifiable lottery (DECISIONS.md, item 55). The session gets a secret seed when it is
-# created and shows sha256(seed) from the start. The draw mixes the seed with the join
-# tickets of everyone taking part, and each group is sorted by sha256(final:ticket). After
-# the draw the seed is published, so anyone can recompute the order; changing it would
-# need a seed with the same hash.
-
-
 def new_lottery_seed() -> str:
     return secrets.token_hex(32)
 
@@ -61,8 +54,6 @@ def ticket_key(final: str, ticket: int) -> str:
 
 
 def verify_lottery(seed: str, commitment: str, groups: Sequence[Sequence[int]]) -> bool:
-    """True when the seed matches the hash shown before the draw and every group is in the
-    order the seed gives."""
     if lottery_commitment(seed) != commitment:
         return False
     final = lottery_final(seed, [t for group in groups for t in group])

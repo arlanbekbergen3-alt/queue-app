@@ -1,10 +1,3 @@
-"""Notes about a student for the next time (DECISIONS.md, item 58).
-
-Only the teacher who owns the student sees and changes them. A note is open until the
-teacher marks it done; the work card on /teacher shows the open ones when the student is
-called, the student card on /students shows all of them.
-"""
-
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select

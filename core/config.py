@@ -23,8 +23,6 @@ class Settings(BaseSettings):
     NOT_READY_MAX_PER_SESSION: int = Field(default=2, ge=0, le=10)
     PAUSE_SWEEP_SECONDS: int = Field(default=15, ge=1, le=300)
     UNDO_WINDOW_SECONDS: int = Field(default=20, ge=5, le=120)
-    # Web Push (DECISIONS.md, item 56): off until both keys are set.
-    # Keys: python -m services.webpush. VAPID_SUBJECT is a contact for the push services.
     VAPID_PUBLIC_KEY: str = ""
     VAPID_PRIVATE_KEY: str = ""
     VAPID_SUBJECT: str = "mailto:admin@localhost"
@@ -56,7 +54,6 @@ class Settings(BaseSettings):
     SSE_HEARTBEAT_SECONDS: float = Field(default=15.0, gt=0)
     SSE_COALESCE_SECONDS: float = Field(default=0.3, ge=0)
     ME_FROM_SNAPSHOT: bool = True
-    # Several uvicorn processes: live updates then go through PostgreSQL LISTEN/NOTIFY.
     WEB_WORKERS: int = Field(default=1, ge=1, le=16)
     LIVE_BUS: Literal["memory", "postgres"] = "memory"
 

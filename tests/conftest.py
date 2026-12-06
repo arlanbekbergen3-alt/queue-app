@@ -25,10 +25,6 @@ from services.push import dispatcher as push_dispatcher
 API = "/api/v1"
 
 APP_DATABASE_URL = make_url(settings.DATABASE_URL)
-# Every pytest process gets its own databases, so two runs at once (say unit tests and
-# e2e) no longer drop each other's tables. TEST_DB_SUFFIX pins the name if needed.
-# Under pytest-xdist (pytest -n 4) every worker is its own process with its own databases,
-# named after the run and the worker; workers of one run never drop each other's databases.
 XDIST_RUN = re.sub(r"[^a-z0-9]", "", os.environ.get("PYTEST_XDIST_TESTRUNUID", "").lower())[:8]
 XDIST_WORKER = re.sub(r"[^a-z0-9]", "", os.environ.get("PYTEST_XDIST_WORKER", "").lower())
 RUN_SUFFIX = re.sub(r"[^a-z0-9_]", "", os.environ.get("TEST_DB_SUFFIX", "").lower()) or (
@@ -71,8 +67,6 @@ def admin_engine():
 
 
 async def drop_abandoned_test_databases(conn) -> None:
-    # Left by runs that were killed. A plain DROP (no FORCE) fails on a database that
-    # another live run is connected to, so only abandoned ones go.
     names = (await conn.execute(text("SELECT datname FROM pg_database"))).scalars()
     for name in names:
         if not name.startswith(TEST_DB_PREFIXES) or name.endswith("_" + RUN_SUFFIX):

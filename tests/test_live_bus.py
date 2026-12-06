@@ -13,8 +13,6 @@ DSN = asyncpg_dsn(TEST_DATABASE_URL.render_as_string(hide_password=False))
 
 
 class Process:
-    """One app process as the bus sees it: what reached its hub."""
-
     def __init__(self) -> None:
         self.remote: list[str] = []
         self.reconnects = 0
@@ -50,7 +48,7 @@ async def test_a_change_in_one_process_reaches_the_others_but_not_itself():
         assert b.remote == c.remote == ["ABC123", "XYZ789"]
         assert a.remote == []
         assert (a.bus.sent, b.bus.received) == (2, 2)
-        assert a.reconnects == b.reconnects == 1  # the first connect refreshes everything
+        assert a.reconnects == b.reconnects == 1
     finally:
         for p in (a, b, c):
             await p.bus.stop()

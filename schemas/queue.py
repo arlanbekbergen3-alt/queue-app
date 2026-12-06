@@ -97,8 +97,6 @@ PAUSE_MINUTES = (5, 10, 15)
 
 
 class NotReadyIn(BaseModel):
-    """minutes: "back in N minutes" (DECISIONS.md, item 57); without it, until "Готов"."""
-
     minutes: Literal[5, 10, 15] | None = None
 
 

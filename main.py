@@ -191,10 +191,6 @@ async def database_unavailable_handler(request: Request, exc: Exception):
 
 @app.exception_handler(DBAPIError)
 async def lost_connection_handler(request: Request, exc: DBAPIError):
-    # asyncpg reports a connection closed under the request (PostgreSQL restarted, or a
-    # stale pooled connection when DB_POOL_PRE_PING is off) as a plain DBAPIError, not an
-    # InterfaceError. SQLAlchemy marks it connection_invalidated and drops the pool, so
-    # it is the same "retry shortly" case. Any other driver error stays a 500.
     if exc.connection_invalidated:
         return await database_unavailable_handler(request, exc)
     raise exc
@@ -258,7 +254,6 @@ async def web_manifest():
 
 @app.get("/sw.js", include_in_schema=False)
 async def service_worker():
-    # no-cache: the browser checks for a new worker on every visit instead of up to a day later.
     return FileResponse(
         STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"}
     )

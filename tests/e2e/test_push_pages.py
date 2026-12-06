@@ -9,9 +9,6 @@ from tests.test_webpush import AUTH
 
 pytestmark = pytest.mark.e2e
 
-# The push service itself (FCM, Mozilla, Apple) is out of reach in a test: the browser's
-# PushManager is replaced by one that hands out a subscription with real keys, and the
-# notification permission is granted.
 FAKE_PUSH = """
 (subscription) => {
   window.__pushCalls = [];
@@ -51,7 +48,7 @@ def test_a_student_turns_on_notifications_and_the_server_keeps_the_subscription(
     page.reload()
     expect(page.locator("#push-on")).to_be_checked(timeout=SLOW)
     page.uncheck("#push-on")
-    expect(page.locator("#push-note")).to_be_hidden(timeout=SLOW)
+    expect(page.locator("#push-note")).to_contain_text("выключены", timeout=SLOW)
     page.reload()
     expect(page.locator("#push-on")).not_to_be_checked(timeout=SLOW)
     context.close()

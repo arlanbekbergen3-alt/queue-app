@@ -30,7 +30,5 @@ class NoteOut(BaseModel):
 
 
 class EntryNotesOut(BaseModel):
-    """Notes about the student behind a queue entry, for the teacher who calls them."""
-
     student_id: str | None
     notes: list[NoteOut]

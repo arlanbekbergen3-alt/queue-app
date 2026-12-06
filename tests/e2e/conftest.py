@@ -170,10 +170,15 @@ def open_session(api, teacher_api):
 
 @pytest.fixture
 def shot():
-    SHOTS.mkdir(parents=True, exist_ok=True)
+    write = os.environ.get("SCREENSHOTS") == "1"
+    if write:
+        SHOTS.mkdir(parents=True, exist_ok=True)
 
     def _shot(page, name: str) -> None:
-        page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
+        if write:
+            page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
+        else:
+            page.screenshot(full_page=True)
 
     return _shot
 

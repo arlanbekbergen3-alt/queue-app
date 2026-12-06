@@ -412,7 +412,7 @@ async def test_me_is_served_from_a_current_snapshot_and_matches_the_database(
     client, room, monkeypatch
 ):
     headers, code, students = await room("live_me_cache", ("A", "B"))
-    from_db = await my(client, code, students["B"])  # first answer learns the entry
+    from_db = await my(client, code, students["B"])
     stream = teacher_stream(code)
     await event(stream)
     calls = count_me_queries(monkeypatch)
@@ -445,10 +445,10 @@ async def test_me_reads_the_database_until_the_snapshot_catches_up_with_a_change
     calls = count_me_queries(monkeypatch)
     right_after = await my(client, code, students["B"])
     assert right_after["position"] == 1 and right_after["now_serving"] is not None
-    assert calls["n"] == 1  # the refresh is held, so the snapshot is stale: database answered
+    assert calls["n"] == 1
 
     gate.set()
-    await event(stream)  # refreshed snapshot reached the teacher
+    await event(stream)
     calls["n"] = 0
     later = await my(client, code, students["B"])
     assert later == right_after and calls["n"] == 0

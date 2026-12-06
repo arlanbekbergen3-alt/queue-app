@@ -27,9 +27,6 @@ K6_CPUSET="${K6_CPUSET:-}"
 EXTRA_ENV="${EXTRA_ENV:-}"
 APP_CMD="${APP_CMD:-python /scripts/inv_probe.py}"
 SPY="${SPY:-0}"
-# DRIVER=k6 (multi.js, students poll /me) or DRIVER=sse (sse_peak.py, students hold an SSE
-# stream and poll /me once a minute, as the real page does). The SSE driver runs in a
-# container of the app image, which already has httpx.
 DRIVER="${DRIVER:-k6}"
 GRADE_INTERVAL_SECONDS="${GRADE_INTERVAL_SECONDS:-15}"
 

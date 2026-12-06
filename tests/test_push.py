@@ -31,7 +31,6 @@ async def pushed(monkeypatch):
 
 
 def browser():
-    """A fake browser subscription: its private key decrypts what the server sends."""
     private, public = generate_keys()
     endpoint = "https://push.example.org/send/" + public[:12]
     return private, {"endpoint": endpoint, "keys": {"p256dh": public, "auth": AUTH}}

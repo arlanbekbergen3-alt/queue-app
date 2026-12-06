@@ -1,12 +1,3 @@
-"""Push notifications to students (DECISIONS.md, item 56).
-
-The student page subscribes a browser to its queue entry. After any change in a session
-(the same notify_changed the live pages follow) the dispatcher looks at who is called and
-who is first among the waiting, and notifies their subscriptions once per step. Only the
-process that made the change dispatches; the conditional UPDATE on last_kind keeps one
-notification per step even if two processes look at the same moment.
-"""
-
 import asyncio
 import json
 import logging
@@ -136,7 +127,6 @@ class PushDispatcher:
             self._tasks.pop(code, None)
 
     async def wait(self) -> None:
-        """Tests: until every dispatch that has started is finished."""
         while self._tasks:
             await asyncio.gather(*list(self._tasks.values()), return_exceptions=True)
 
@@ -180,8 +170,6 @@ class PushDispatcher:
             next_id = first.id if first is not None and not first.not_ready else None
             if next_id is not None:
                 targets += await self._claim(db, "next", next_id)
-            # Whoever is no longer first (a pause, "Вперёд" for someone else) is told again
-            # when they are first once more.
             waiting = select(EntryORM.id).where(
                 EntryORM.session_id == session.id, EntryORM.status == EntryStatus.WAITING
             )

@@ -17,7 +17,6 @@ def _spent(entry: EntryORM, now: datetime) -> float | None:
 
 
 def average_before(average: int, entry: EntryORM) -> int:
-    """The session average before this entry was finished: mark_entry_done run backwards."""
     if entry.finished_at is None:
         return average
     spent = _spent(entry, entry.finished_at)

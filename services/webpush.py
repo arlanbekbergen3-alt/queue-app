@@ -1,12 +1,3 @@
-"""Web Push without a third-party push library (DECISIONS.md, item 56).
-
-Two standards, both small:
-- RFC 8291 (message encryption, "aes128gcm"): ECDH with the browser's key, HKDF, AES-GCM;
-- RFC 8292 (VAPID): the server signs a short JWT (ES256) for the push service.
-
-Keys for a deployment: python -m services.webpush
-"""
-
 import base64
 import os
 import struct
@@ -43,7 +34,6 @@ def _hkdf(salt: bytes, ikm: bytes, info: bytes, length: int) -> bytes:
 
 
 def private_key_from(raw: str) -> ec.EllipticCurvePrivateKey:
-    """A P-256 private key from its 32 raw bytes in base64url (the usual VAPID format)."""
     data = b64url_decode(raw)
     if len(data) != 32:
         raise ValueError("a VAPID private key is 32 bytes in base64url")
@@ -62,10 +52,6 @@ def encrypt(
     sender: ec.EllipticCurvePrivateKey | None = None,
     salt: bytes | None = None,
 ) -> bytes:
-    """The body of a push message for one subscription (RFC 8291, a single record).
-
-    sender and salt are random in normal use; tests pass the RFC's values.
-    """
     ua_bytes = b64url_decode(ua_public)
     auth = b64url_decode(auth_secret)
     if len(ua_bytes) != 65 or len(auth) != 16:

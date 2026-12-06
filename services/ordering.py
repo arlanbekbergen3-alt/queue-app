@@ -61,8 +61,6 @@ def ticket_key(final: str, ticket: int) -> str:
 
 
 def verify_lottery(seed: str, commitment: str, groups: Sequence[Sequence[int]]) -> bool:
-    """True when the seed matches the hash shown before the draw and every group is in the
-    order the seed gives."""
     if lottery_commitment(seed) != commitment:
         return False
     final = lottery_final(seed, [t for group in groups for t in group])

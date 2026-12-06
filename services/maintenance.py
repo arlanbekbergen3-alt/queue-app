@@ -22,8 +22,6 @@ PAUSE_LOCK = 724_003
 
 @asynccontextmanager
 async def single_runner(factory: async_sessionmaker[AsyncSession], key: int) -> AsyncIterator[bool]:
-    """Yields True in the one process that got the lock; it is held on its own connection
-    for the whole job, so jobs that commit in batches stay exclusive."""
     async with factory() as db:
         conn = await db.connection()
         mine = bool(await conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": key}))
@@ -67,8 +65,6 @@ async def reaper_loop(
 async def release_expired_pauses(
     factory: async_sessionmaker[AsyncSession], *, now: datetime | None = None
 ) -> list[str]:
-    """ "Back in N minutes" ends by itself (DECISIONS.md, item 57). Calling the next student
-    does the same for its session, so this only keeps pages and the order current between calls."""
     async with factory() as db:
         codes = await QueueRepository(db).release_expired_pauses(now or datetime.now(UTC))
         await db.commit()

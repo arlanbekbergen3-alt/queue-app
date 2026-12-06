@@ -13,8 +13,6 @@ DSN = asyncpg_dsn(TEST_DATABASE_URL.render_as_string(hide_password=False))
 
 
 class Process:
-    """One app process as the bus sees it: what reached its hub."""
-
     def __init__(self) -> None:
         self.remote: list[str] = []
         self.reconnects = 0

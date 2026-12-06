@@ -1,9 +1,3 @@
-"""Summary of one session after the lesson (DECISIONS.md, item 55).
-
-Grades are analysed on /protocol; this page answers the questions about the queue itself:
-how many came and were heard, how long it took, and who has to come back next time.
-"""
-
 from datetime import datetime
 from statistics import median
 

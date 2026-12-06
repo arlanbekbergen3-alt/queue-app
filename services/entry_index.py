@@ -1,9 +1,3 @@
-"""Which entry a student token belongs to, remembered in memory.
-
-GET /me can then be answered from the live snapshot (services.live) without a query.
-Kept apart from services.live and services.queue so both can use it without a cycle.
-"""
-
 from collections import OrderedDict
 
 MAX_ENTRIES = 50_000

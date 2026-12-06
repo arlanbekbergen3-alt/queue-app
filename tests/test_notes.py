@@ -1,5 +1,3 @@
-"""Notes about a student for the next time (DECISIONS.md, item 58)."""
-
 from datetime import UTC, datetime, timedelta
 
 import pytest

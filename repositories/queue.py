@@ -264,11 +264,6 @@ class QueueRepository:
     async def release_expired_pauses(
         self, now: datetime, session_id: str | None = None
     ) -> list[str]:
-        """Ends every pause whose time is up; returns the codes of the sessions it touched.
-
-        The student goes back to the place of their number: the order is (not_ready, sort_order)
-        and sort_order never changed (DECISIONS.md, item 57).
-        """
         stmt = (
             update(EntryORM)
             .where(

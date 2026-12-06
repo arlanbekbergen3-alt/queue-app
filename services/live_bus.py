@@ -1,11 +1,3 @@
-"""Live-update bus between processes: PostgreSQL LISTEN/NOTIFY.
-
-With one process (LIVE_BUS=memory) notify_changed() calls the local hub directly and this
-module is idle. With several, every process also sends the session code to the channel,
-and every other process refreshes its own hub when the code arrives. The payload carries
-the sender's id, so a process ignores its own messages (its hub was already told).
-"""
-
 import asyncio
 import contextlib
 import logging

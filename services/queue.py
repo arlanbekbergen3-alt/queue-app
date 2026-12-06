@@ -478,8 +478,6 @@ class QueueService:
         return session, entry
 
     async def mark_not_ready(self, code: str, token: str, minutes: int | None = None) -> MyEntryOut:
-        """Skip me for now. With minutes, the pause ends by itself (DECISIONS.md, item 57);
-        changing the length of a pause that is already on spends no extra mark."""
         session, entry = await self._locked_entry(code, token)
         if session.status != SessionStatus.OPEN:
             raise ConflictError("Сессия закрыта", code="session_closed")
@@ -648,11 +646,6 @@ class QueueService:
         return TeacherEntryOut.model_validate(entry)
 
     async def undo(self, code: str, teacher_id: str, entry_id: str, action: str) -> TeacherEntryOut:
-        """Take back a call, a finish or a skip made a few seconds ago (DECISIONS.md, item 55).
-
-        Only the last step of one entry is undone, and only while it is still the entry's
-        current state: if anything happened to the entry since, the undo is refused.
-        """
         session = await self._owned(code, teacher_id, lock=True)
         entry = await self._entry(session, entry_id)
         now = datetime.now(UTC)
@@ -887,7 +880,6 @@ class QueueService:
         return lottery_commitment(session.lottery_seed)
 
     async def lottery_proof(self, code: str) -> LotteryProofOut:
-        """Public: the hash before the draw; the seed and drawn join tickets after it."""
         session = await self._get_session(code)
         commitment = self._commitment(session)
         if commitment is None or session.lottery_at is None:

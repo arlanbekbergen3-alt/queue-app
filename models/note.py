@@ -7,13 +7,6 @@ from db.base import Base
 
 
 class StudentNoteORM(Base):
-    """A teacher's note about a student for the next time (DECISIONS.md, item 58).
-
-    Goes with the student (and the teacher); on a merge it moves to the remaining record.
-    context is the session it was written in, copied as text: the session may be purged
-    before the note is resolved.
-    """
-
     __tablename__ = "student_notes"
 
     student_id: Mapped[str] = mapped_column(

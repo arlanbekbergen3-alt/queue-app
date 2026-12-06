@@ -32,7 +32,6 @@ EXPECTED = (
 
 
 def decrypt(body: bytes, ua_private: str, auth: str) -> bytes:
-    """The browser's side, written from the RFC, to check messages with random keys."""
     salt, rs, idlen = body[:16], int.from_bytes(body[16:20], "big"), body[20]
     as_bytes = body[21 : 21 + idlen]
     assert rs == 4096

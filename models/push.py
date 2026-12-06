@@ -7,12 +7,6 @@ from db.base import Base
 
 
 class PushSubscriptionORM(Base):
-    """A browser that asked to be told about one queue entry (DECISIONS.md, item 56).
-
-    Deleted with the entry. last_kind is what was last sent ("next" or "called"): claiming
-    it with a conditional UPDATE keeps one notification per step even with several processes.
-    """
-
     __tablename__ = "push_subscriptions"
     __table_args__ = (
         UniqueConstraint("entry_id", "endpoint", name="uq_push_entry_endpoint"),

@@ -204,7 +204,6 @@ class Hub:
         return state.snapshot if state else None
 
     def current_snapshot(self, code: str) -> Snapshot | None:
-        """The snapshot only if no change was published after it was loaded."""
         state = self._states.get(code)
         if state is None or state.snapshot_version != state.version:
             return None
@@ -431,11 +430,6 @@ add_listener(hub.publish)
 
 
 def cached_student_view(code: str, token_hash: str) -> MyEntryOut | None:
-    """GET /me without a query: the entry is known and its session has a current snapshot.
-
-    Only sessions someone follows live (the teacher page, students on SSE) have a snapshot;
-    otherwise, or right after a change, the caller reads the database as before.
-    """
     if not settings.ME_FROM_SNAPSHOT:
         return None
     entry_id = entry_index.lookup(code, token_hash)
@@ -448,8 +442,6 @@ def cached_student_view(code: str, token_hash: str) -> MyEntryOut | None:
 
 
 class LiveBusControl:
-    """Starts the PostgreSQL bus when LIVE_BUS=postgres (several processes)."""
-
     def __init__(self) -> None:
         self.bus: PostgresBus | None = None
 

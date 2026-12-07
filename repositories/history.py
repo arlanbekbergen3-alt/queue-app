@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.entry import EntryORM
 from models.note import StudentNoteORM
+from models.payment import RetakeOrderORM
 from models.protocol import (
     AssignmentORM,
     CriterionORM,
@@ -159,6 +160,11 @@ class HistoryRepository:
         await self.db.execute(
             update(StudentNoteORM)
             .where(StudentNoteORM.student_id == source_id)
+            .values(student_id=target_id)
+        )
+        await self.db.execute(
+            update(RetakeOrderORM)
+            .where(RetakeOrderORM.student_id == source_id)
             .values(student_id=target_id)
         )
         children = select(StudentORM).where(StudentORM.merged_into_id == source_id)

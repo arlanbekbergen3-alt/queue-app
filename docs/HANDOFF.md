@@ -72,10 +72,11 @@ repositories/    запросы к БД (queue, protocol, history, spaces, user)
 models/          ORM-модели SQLAlchemy;  schemas/  Pydantic-схемы запросов и ответов
 core/            настройки (config.py), безопасность, лимиты, метрики, исключения, события
 db/              движок и сессия
-alembic/         env.py и versions/ (25 миграций)
+alembic/         env.py и versions/ (26 миграций)
 static/          страницы: index (студент), teacher, board, summary, protocol, students, spaces, practice; sw.js, manifest, icons; общие ui.css и ui.js
 tests/           pytest; tests/e2e: браузерные сценарии и проверки ширины 360-375 px
 deploy/          Caddyfile, backup.sh, restore.sh;  loadtest/  нагрузка;  docs/  документы
+db/demo/         SQL-демонстрация для защиты по PostgreSQL (docs/DB_DEFENSE.md)
 ```
 
 Слои: **router → service → repository → модель**. Router не ходит в БД, service не знает про HTTP (кроме типизированных исключений из `core/exceptions.py`, которые превращаются в ответ `{"detail": "...", "code": "...", "request_id": "..."}` с русским текстом и стабильным кодом). Изменения очереди сообщают подписчикам вызовом `notify_changed(code)` из `core/events.py`; SSE-хаб (`services/live.py`) перечитывает снимок очереди и рассылает.
@@ -90,6 +91,7 @@ deploy/          Caddyfile, backup.sh, restore.sh;  loadtest/  нагрузка;
 | `push_subscriptions` | подписки браузеров на push по записи в очереди, что уже отправлено (`last_kind`) |
 | `roster_entries` | списки групп для входа по списку |
 | `student_notes` | заметки преподавателя о студенте на следующий раз |
+| `retake_orders`, `payments`, `payment_events` | платные пересдачи: заказ, платежи, журнал проверенных вебхуков (`docs/PAYMENTS.md`) |
 | `students` | человек для истории: ключ (преподаватель, группа, имя) и ручные объединения |
 | `assignments`, `assignment_criteria`, `assignment_questions` | работа, критерии, банк вопросов (`is_system` для быстрой оценки, `is_template`) |
 | `submissions`, `submission_questions`, `submission_scores` | сдача, показанные вопросы, баллы (`bonus_points`, `questions_target`, номер попытки) |
@@ -99,7 +101,7 @@ deploy/          Caddyfile, backup.sh, restore.sh;  loadtest/  нагрузка;
 
 ### Миграции
 
-Цепочка (от старой к новой): `a1b2c3d4e5f6` исходная схема, `b2c3d4e5f6a7` `sort_order`, `c3d4e5f6a7b8` группа, `d4e5f6a7b8c9` протокол, `e5f6a7b8c9d0` ИИ, `f6a7b8c9d0e1` «не готов» и окно записи, `a7b8c9d0e1f2` история студентов, `b8c9d0e1f2a3` шаблоны, `c9d0e1f2a3b4` группы, `d0e1f2a3b4c5` режимы порядка и журнал, `e1f2a3b4c5d6` бюджет времени, `f2a3b4c5d6e7` режимы сессии, `a3b4c5d6e7f8` присутствие, `a4b5c6d7e8f9` уровни критериев, `b5c6d7e8f9a0` списки групп, `c6d7e8f9a0b1` причина отмены сдачи, `d7e8f9a0b1c2` проверка оценок, `e8f9a0b1c2d3` согласие на сравнение, `f9a0b1c2d3e4` скрытые имена, `a0b1c2d3e4f5` ключ запроса в журнале, `b1c2d3e4f5a6` учёт вопросов в сессии, `c2d3e4f5a6b7` зерно жеребьёвки, `d3e4f5a6b7c8` push-подписки, `e4f5a6b7c8d9` срок паузы, `f5a6b7c8d9e0` заметки о студентах. Каждая обязана иметь работающий `downgrade`. Откат удаляет данные добавленных столбцов и таблиц.
+Цепочка (от старой к новой): `a1b2c3d4e5f6` исходная схема, `b2c3d4e5f6a7` `sort_order`, `c3d4e5f6a7b8` группа, `d4e5f6a7b8c9` протокол, `e5f6a7b8c9d0` ИИ, `f6a7b8c9d0e1` «не готов» и окно записи, `a7b8c9d0e1f2` история студентов, `b8c9d0e1f2a3` шаблоны, `c9d0e1f2a3b4` группы, `d0e1f2a3b4c5` режимы порядка и журнал, `e1f2a3b4c5d6` бюджет времени, `f2a3b4c5d6e7` режимы сессии, `a3b4c5d6e7f8` присутствие, `a4b5c6d7e8f9` уровни критериев, `b5c6d7e8f9a0` списки групп, `c6d7e8f9a0b1` причина отмены сдачи, `d7e8f9a0b1c2` проверка оценок, `e8f9a0b1c2d3` согласие на сравнение, `f9a0b1c2d3e4` скрытые имена, `a0b1c2d3e4f5` ключ запроса в журнале, `b1c2d3e4f5a6` учёт вопросов в сессии, `c2d3e4f5a6b7` зерно жеребьёвки, `d3e4f5a6b7c8` push-подписки, `e4f5a6b7c8d9` срок паузы, `f5a6b7c8d9e0` заметки о студентах, `a6b7c8d9e0f1` платные пересдачи. Каждая обязана иметь работающий `downgrade`. Откат удаляет данные добавленных столбцов и таблиц.
 
 ### Как добавить
 

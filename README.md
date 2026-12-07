@@ -22,6 +22,25 @@ docker compose up -d --build
 
 **Занятие за 30 секунд.** Откройте `/teacher`, войдите, нажмите «Начать занятие» (форма уже заполнена прошлыми настройками): появятся код, ссылка и QR, кнопка «На проектор» разворачивает их на весь экран, а «Табло очереди» открывает отдельное окно с номерами: кто сдаёт и кто следующий. Подробная инструкция преподавателю, текст для студентов, анкета и метрики пилота: [docs/PILOT.md](docs/PILOT.md).
 
+### Создание базы без Alembic
+
+Для учебного показа (ПР_2) вся схема лежит одним SQL-скриптом [db/create_db.sql](db/create_db.sql): таблицы по разделам (очередь, протокол, история, группы, оплата), ключи, ограничения, индексы, триггеры и строка `alembic_version`. Схема та же, что после `alembic upgrade head`, и `pg_dump --schema-only` у обеих баз совпадает. Небольшие тестовые данные лежат в [db/seed_small.sql](db/seed_small.sql): 2 преподавателя, 10 студентов, 2 занятия, 5 сдач, 5 заказов. Вход `smoke_teacher` / `smoke-password-2026`, только для проверочной базы.
+
+```bash
+docker exec queue_db psql -U postgres -c "CREATE DATABASE queue_app_new"
+docker exec -i queue_db psql -U postgres -d queue_app_new -v ON_ERROR_STOP=1 < db/create_db.sql
+docker exec -i queue_db psql -U postgres -d queue_app_new -v ON_ERROR_STOP=1 < db/seed_small.sql
+```
+
+В PowerShell сначала скопируйте файл в контейнер (`docker cp db/create_db.sql queue_db:/tmp/create_db.sql`) и выполните его через `psql -f /tmp/create_db.sql`: конвейер Windows PowerShell 5.1 портит кириллицу. Скрипт работает только в пустой базе и не запускается на `queue_db`. После него `alembic current` показывает head, а новые миграции ставятся обычным `alembic upgrade head`. Обычный путь для разработки по-прежнему Alembic. Если появилась новая миграция, `create_db.sql` нужно пересобрать: создать временную базу, выполнить в ней `alembic upgrade head`, снять схему и запустить генератор [db/gen_create.py](db/gen_create.py):
+
+```bash
+docker exec queue_db pg_dump -U postgres -d ВРЕМЕННАЯ_БАЗА --schema-only --no-owner --no-privileges > schema.sql
+python -m db.gen_create schema.sql db/create_db.sql НОВАЯ_РЕВИЗИЯ
+```
+
+Если в схеме появилась новая таблица, генератор остановится с ошибкой, пока таблицу не добавят в один из разделов (`GROUPS` в `db/gen_create.py`).
+
 Развёртывание на сервере (VPS с 1 ГБ), HTTPS, резервные копии и чек-лист безопасности: [docs/DEPLOY.md](docs/DEPLOY.md); боевой вариант запускается из `docker-compose.prod.yml` с `.env.prod.example`.
 
 ## Скриншоты
@@ -137,6 +156,7 @@ stateDiagram-v2
 | `GET /sessions/{code}/budget`, `POST /sessions/{code}/budget/decision` | преподаватель | остаток времени, бюджет на студента, прогноз; согласие или отказ уменьшить число вопросов |
 | `PUT /sessions/{code}/presence`, `GET /sessions/{code}/presence` | преподаватель | проверка присутствия: включить и выключить; код на экране и секунды до смены |
 | `GET /qr.svg?text=...` | все | QR-код (SVG) на сервере, без внешних сервисов |
+| `POST/GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/payments`, `POST /payments/webhook` | преподаватель; вебхук по подписи | платные пересдачи с тестовой оплатой, выключены без `PAYMENT_ENABLED` (`docs/PAYMENTS.md`) |
 | `POST /assignments/{id}/questions/import`, `GET /criteria-presets`, `POST /assignments/{id}/criteria/preset` | преподаватель | вставка списка вопросов с предпросмотром; готовые наборы критериев |
 | `GET /health`, `GET /ready`, `GET /metrics` | все | жив ли процесс; готов ли (БД и миграции); счётчики |
 
@@ -222,6 +242,8 @@ python loadtest/summarize.py                  # медиана и разброс
 - [docs/SECURITY.md](docs/SECURITY.md): что защищено и чем, заголовки и политика CSP, блокировка подбора пароля, чего защита не покрывает.
 - [docs/LOADTEST.md](docs/LOADTEST.md): нагрузочные замеры и подготовленные сценарии новых функций.
 - [docs/AI.md](docs/AI.md): ИИ-помощник (Ollama, настройки, ограничения).
+- [docs/PAYMENTS.md](docs/PAYMENTS.md): тестовая оплата платных пересдач (заказы, подписанные вебхуки, тестовый провайдер; по умолчанию выключено).
+- [docs/DB_DEFENSE.md](docs/DB_DEFENSE.md): защита по критериям «PostgreSQL»: где что лежит в проекте и как показать; SQL-демо в `db/demo/`.
 - [docs/DECISIONS.md](docs/DECISIONS.md): решения, принятые без владельца (нужно подтвердить); п. 28-50 относятся к очереди, истории, слабым местам, шаблонам, группам, порядку очереди, бюджету времени, режимам, быстрому вводу, присутствию, хранению данных и деплою.
 - [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md): что не удалось.
 - [docs/PROGRESS.md](docs/PROGRESS.md): журнал работ.
@@ -244,7 +266,7 @@ services/          бизнес-логика очереди, протокол, S
 repositories/      запросы к БД
 models/ schemas/   ORM-модели и Pydantic-схемы
 core/              настройки, безопасность, лимиты, метрики, request id, исключения
-alembic/           25 миграций (от исходной схемы до заметок о студентах; перечень в docs/HANDOFF.md)
+alembic/           26 миграций (от исходной схемы до платных пересдач; перечень в docs/HANDOFF.md)
 static/            страницы студента, преподавателя, табло, итогов, протокола, тренировки, студентов и групп; service worker и иконки
 tests/             pytest (гонки, SSE, лимиты, миграции), tests/e2e: браузер
 loadtest/          k6 (`peak.js`, `lesson.js`), SSE-клиент, скрипты прогонов и сводка

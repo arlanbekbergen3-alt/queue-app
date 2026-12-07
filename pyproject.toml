@@ -9,6 +9,7 @@ ignore = ["B008"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["E501"]
+"db/gen_create.py" = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["core", "db", "models", "repositories", "routers", "schemas", "services"]

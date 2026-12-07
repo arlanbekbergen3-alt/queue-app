@@ -819,3 +819,61 @@ async def test_student_notes_go_with_the_student_and_the_table_rolls_back(migrat
         exists = (await conn.execute(text("SELECT to_regclass('student_notes')"))).scalar_one()
     assert exists is None
     await alembic_async("upgrade", "head")
+
+
+@pytest.mark.asyncio
+async def test_payment_tables_keep_money_safe_and_roll_back(migration_engine):
+    await alembic_async("upgrade", "a6b7c8d9e0f1")
+    async with migration_engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO users (id, username, password_hash) VALUES ('u1', 't', 'x')")
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO students (id, teacher_id, group_key, name_key, display_name,"
+                " auto_link, created_at) VALUES ('st1', 'u1', '', 'n', 'N', true, now())"
+            )
+        )
+        number = (
+            await conn.execute(
+                text(
+                    "INSERT INTO retake_orders (id, teacher_id, student_id, student_name,"
+                    " description, amount, currency, created_at, updated_at) VALUES"
+                    " ('o1', 'u1', 'st1', 'N', 'retake', 1500.50, 'KZT', now(), now())"
+                    " RETURNING number"
+                )
+            )
+        ).scalar_one()
+        payment = (
+            "INSERT INTO payments (id, order_id, amount, currency, method, provider,"
+            " provider_tx_id, pay_url, created_at, updated_at) VALUES"
+            " (:id, 'o1', 1500.50, 'KZT', 'qr', 'testpay', :tx, 'http://x', now(), now())"
+        )
+        await conn.execute(text(payment), {"id": "p1", "tx": "tx1"})
+        await conn.execute(text("DELETE FROM students WHERE id = 'st1'"))
+        kept = (await conn.execute(text("SELECT student_id, status FROM retake_orders"))).one()
+    assert number == 1000
+    assert tuple(kept) == (None, "pending")
+
+    for statement, params in (
+        (payment, {"id": "p2", "tx": "tx2"}),
+        ("UPDATE retake_orders SET amount = 0", {}),
+        ("UPDATE payments SET status = 'lost'", {}),
+        ("DELETE FROM retake_orders", {}),
+    ):
+        with pytest.raises(IntegrityError):
+            async with migration_engine.begin() as conn:
+                await conn.execute(text(statement), params)
+
+    await alembic_async("downgrade", "f5a6b7c8d9e0")
+    async with migration_engine.connect() as conn:
+        gone = (
+            await conn.execute(
+                text(
+                    "SELECT to_regclass('retake_orders'), to_regclass('payments'),"
+                    " to_regclass('payment_events')"
+                )
+            )
+        ).one()
+    assert tuple(gone) == (None, None, None)
+    await alembic_async("upgrade", "head")

@@ -5,6 +5,16 @@
 ## [Unreleased]
 
 ### Добавлено
+- Тестовая оплата платных пересдач: заказы `retake_orders`, платежи `payments`, журнал проверенных вебхуков `payment_events` (миграция `a6b7c8d9e0f1`), страница `/orders` с QR и ссылкой, подписанный вебхук HMAC-SHA256 с окном 5 минут, тестовый провайдер `/mock-provider`; по умолчанию выключено (`PAYMENT_ENABLED`, `PAYMENT_MOCK_ENABLED`, `docs/PAYMENTS.md`, п. 59).
+- SQL-демонстрация для защиты по PostgreSQL в `db/demo/`: демо-данные, запросы, роли, резервные копии, задания pgAgent, ER-диаграмма DBML; сводка `docs/DB_DEFENSE.md` (п. 60).
+- Для защиты по PostgreSQL добавлены:
+  - транзакции и ACID на заказе и оплате (`db/demo/transactions.sql`);
+  - работа Python с PostgreSQL (`db/demo/python_demo.py`);
+  - показ оплаты (`db/demo/payment_walkthrough.md`), справка pgAdmin, чек-лист pgAgent и сценарий защиты;
+  - в `demo.sql`: нарушение каждого ограничения, `ON UPDATE CASCADE`, `OVER ()`, журнал платежей `demo_payment_journal`;
+  - роль `app_manager` теперь меняет отдельные столбцы (`UPDATE (description)`).
+- Скрипт создания базы без Alembic `db/create_db.sql` (схема совпадает с `alembic upgrade head`, включая строку `alembic_version`) и небольшой набор тестовых данных `db/seed_small.sql` для быстрого показа приложения (ПР_2); генератор `db/gen_create.py` пересобирает скрипт из `pg_dump --schema-only`.
+- `deploy/backup.sh` копирует другую базу по `BACKUP_DB` (по умолчанию прежняя `queue_db`, имена файлов те же).
 - Заметки о студенте на следующий раз: пишутся на рабочей карточке или на `/students`, видны преподавателю при следующем вызове этого студента, удаляются по сроку хранения (п. 58).
 - «Отойду на 5 / 10 / 15 мин»: «не готов» со сроком, по окончании студент сам возвращается на место по номеру; у преподавателя «отошёл до 14:35» (п. 57).
 - Push-уведомления студенту «Вы следующий» и «Вас вызвали», даже если браузер свёрнут: `VAPID_*`, `GET /push/key`, `PUT/DELETE /sessions/{code}/push`, без сторонней push-библиотеки (п. 56).

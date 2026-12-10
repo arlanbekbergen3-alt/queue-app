@@ -64,6 +64,8 @@ def server_stays_up():
 @pytest.fixture(scope="session")
 def live_server():
     _run(lambda: _recreate_database(create=True))
+    port = _free_port()
+    url = f"http://127.0.0.1:{port}"
     env = {
         **os.environ,
         "DATABASE_URL": E2E_URL.render_as_string(hide_password=False),
@@ -76,6 +78,12 @@ def live_server():
         "AI_TIMEOUT_SECONDS": "5",
         "VAPID_PRIVATE_KEY": E2E_VAPID[0],
         "VAPID_PUBLIC_KEY": E2E_VAPID[1],
+        "PAYMENT_ENABLED": "true",
+        "PAYMENT_MOCK_ENABLED": "true",
+        "PAYMENT_PROVIDER_API_KEY": "e2e-provider-key-0123456789",
+        "PAYMENT_WEBHOOK_SECRET": "e2e-webhook-secret-0123456789",
+        "PAYMENT_PROVIDER_URL": f"{url}/mock-provider",
+        "PUBLIC_BASE_URL": url,
     }
     subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
@@ -84,7 +92,6 @@ def live_server():
         check=True,
         capture_output=True,
     )
-    port = _free_port()
     server = subprocess.Popen(
         [
             sys.executable,
@@ -99,7 +106,6 @@ def live_server():
         cwd=ROOT,
         env=env,
     )
-    url = f"http://127.0.0.1:{port}"
     try:
         for _ in range(100):
             try:

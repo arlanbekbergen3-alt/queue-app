@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Платные пересдачи</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1c1f26; --muted:#6b7280; --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --border:#e2e5ea; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12141a; --card:#1b1e26; --text:#e8eaf0; --muted:#98a0b0; --accent:#5b8def; --ok:#34c26a; --warn:#f0a43a; --bad:#f0625d; --border:#2b2f3a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:820px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:22px; margin:0; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  a { color:var(--accent); }
+  .top { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; gap:12px; flex-wrap:wrap; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:16px; }
+  label { display:block; font-size:14px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; font:inherit; padding:9px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); }
+  button { font:inherit; font-weight:600; padding:8px 12px; border:0; border-radius:10px; cursor:pointer; background:var(--accent); color:#fff; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
+  button:disabled { opacity:.6; cursor:default; }
+  .muted { color:var(--muted); }
+  .hidden { display:none !important; }
+  .err { color:var(--bad); min-height:1.3em; margin-top:8px; font-size:14px; }
+  .row { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
+  .row > .grow { flex:1 1 180px; }
+  .order { border-bottom:1px solid var(--border); padding:10px 0; display:flex; gap:10px; justify-content:space-between; align-items:center; flex-wrap:wrap; }
+  .order .what { flex:1 1 260px; min-width:0; overflow-wrap:anywhere; }
+  .tag { display:inline-block; font-size:13px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid var(--border); }
+  .tag.pending { color:var(--warn); border-color:var(--warn); }
+  .tag.paid { color:var(--ok); border-color:var(--ok); }
+  .tag.refunded { color:var(--muted); }
+  .tools { display:flex; gap:8px; flex-wrap:wrap; }
+  #pay-panel { text-align:center; }
+  #pay-qr { width:240px; height:240px; max-width:100%; background:#fff; padding:8px; border-radius:10px; }
+  #pay-link { overflow-wrap:anywhere; }
+  @media (max-width: 600px) {
+    a { display:inline-block; padding:10px 4px; }
+    button, select, input { min-height:44px; }
+  }
+</style>
+<link rel="stylesheet" href="/ui.css">
+<script src="/ui.js"></script>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Платные пересдачи</h1>
+    <div class="row"><a href="/teacher">&larr; Очередь</a><a href="/protocol">Протокол сдачи</a><a href="/students">Студенты</a></div>
+  </div>
+
+  <section class="card hidden" id="need-login">
+    <p>Войдите на <a href="/teacher">странице преподавателя</a>, затем вернитесь сюда.</p>
+  </section>
+
+  <section class="card hidden" id="disabled">
+    <p>Оплата пересдач выключена. Её включает администратор настройкой <code>PAYMENT_ENABLED</code> (см. docs/PAYMENTS.md).</p>
+  </section>
+
+  <div id="app" class="hidden">
+    <section class="card">
+      <h2>Новый заказ</h2>
+      <div class="muted">Оплата тестовая: деньги не списываются. Заказ считается оплаченным только после подтверждения от платёжного сервиса, а не после показа QR.</div>
+      <div class="row">
+        <div class="grow"><label for="o-name">Студент</label><input id="o-name" maxlength="60" placeholder="Фамилия и имя"></div>
+        <div class="grow"><label for="o-assignment">Работа</label><select id="o-assignment"><option value="">Без работы</option></select></div>
+      </div>
+      <div class="row">
+        <div class="grow"><label for="o-desc">За что</label><input id="o-desc" maxlength="200" placeholder="Например: пересдача лабораторной 2"></div>
+        <div class="grow"><label for="o-amount">Сумма</label><input id="o-amount" inputmode="decimal" maxlength="12" placeholder="1500"></div>
+        <button id="o-create">Оформить заказ</button>
+      </div>
+      <div class="err" id="o-err"></div>
+    </section>
+
+    <section class="card hidden" id="pay-panel">
+      <h2 id="pay-title"></h2>
+      <img id="pay-qr" class="hidden" alt="QR-код для оплаты">
+      <p><a id="pay-link" target="_blank" rel="noopener"></a></p>
+      <p class="muted" id="pay-state"></p>
+      <button class="ghost" id="pay-close">Скрыть</button>
+    </section>
+
+    <section class="card">
+      <h2>Заказы</h2>
+      <div class="muted">Список обновляется каждые 3 секунды.</div>
+      <div class="err" id="list-err"></div>
+      <div id="orders"></div>
+    </section>
+  </div>
+</main>
+<script>
+const API = "/api/v1";
+const TOKEN_KEY = "queue-teacher-token";
+const MESSAGES = {
+  payments_disabled: "Оплата пересдач выключена",
+  order_not_found: "Заказ не найден",
+  order_not_payable: "Заказ уже оплачен или возвращён",
+  assignment_not_found: "Работа не найдена",
+  amount_too_large: "Сумма слишком большая",
+  payment_provider_unavailable: "Платёжный сервис не отвечает, попробуйте позже",
+  not_authenticated: "Войдите заново на странице преподавателя",
+  invalid_token: "Войдите заново на странице преподавателя",
+  rate_limited: "Слишком много запросов, подождите минуту",
+  validation_error: "Проверьте имя, описание и сумму",
+};
+const ORDER_STATUS = { pending: "ждёт оплаты", paid: "оплачен", refunded: "возвращён" };
+const PAYMENT_STATUS = { pending: "ссылка выдана, ждём оплату", paid: "оплачено", failed: "оплата отклонена, можно выдать новую ссылку", refunded: "деньги возвращены" };
+const $ = (id) => document.getElementById(id);
+let token = null;
+try { token = sessionStorage.getItem(TOKEN_KEY); } catch {}
+let shownOrder = null;
+let busy = false;
+
+async function request(path, options = {}) {
+  const headers = { Authorization: "Bearer " + token, ...(options.headers || {}) };
+  if (options.body) headers["Content-Type"] = "application/json";
+  let response;
+  try {
+    response = await fetchRetrying(API + path, { ...options, headers });
+  } catch {
+    throw new Error("Нет связи с сервером. Проверьте подключение и повторите");
+  }
+  let body = null;
+  try { body = await response.json(); } catch {}
+  if (!response.ok) {
+    const error = new Error((MESSAGES[body?.code] || "Ошибка " + response.status) + retryHint(response));
+    error.code = body?.code;
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+}
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "onclick") node.addEventListener("click", value);
+    else if (key === "class") node.className = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) node.append(child);
+  return node;
+}
+function money(amount, currency) {
+  const value = Number(amount);
+  return (Number.isFinite(value) ? value.toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : amount) + " " + currency;
+}
+function failed(error) {
+  if (error.code === "payments_disabled") {
+    $("app").classList.add("hidden");
+    $("disabled").classList.remove("hidden");
+    return true;
+  }
+  if (error.status === 401) {
+    $("app").classList.add("hidden");
+    $("need-login").classList.remove("hidden");
+    return true;
+  }
+  return false;
+}
+
+function renderPanel(order) {
+  const payment = order.payment;
+  $("pay-panel").classList.remove("hidden");
+  $("pay-title").textContent = "Заказ №" + order.number + ": " + order.student_name + ", " + money(order.amount, order.currency);
+  if (!payment) return;
+  $("pay-qr").src = payment.qr_url;
+  $("pay-qr").classList.toggle("hidden", payment.method !== "qr");
+  $("pay-link").href = payment.pay_url;
+  $("pay-link").textContent = payment.pay_url;
+  $("pay-state").textContent = "Заказ: " + (ORDER_STATUS[order.status] || order.status) + ". Платёж: " + (PAYMENT_STATUS[payment.status] || payment.status) + ".";
+}
+
+async function pay(order, method) {
+  $("list-err").textContent = "";
+  try {
+    const payment = await request("/orders/" + order.id + "/payments", { method: "POST", body: JSON.stringify({ method }) });
+    shownOrder = order.id;
+    renderPanel({ ...order, payment: { ...payment, method } });
+  } catch (error) {
+    if (!failed(error)) $("list-err").textContent = error.message;
+  }
+}
+
+function renderOrders(orders) {
+  const box = $("orders");
+  box.replaceChildren();
+  if (!orders.length) {
+    box.append(el("p", { class: "muted" }, "Заказов пока нет."));
+    return;
+  }
+  for (const order of orders) {
+    const what = el("div", { class: "what" },
+      el("div", {}, el("b", {}, "№" + order.number + " "), order.student_name + " · " + money(order.amount, order.currency)),
+      el("div", { class: "muted" }, order.description + (order.assignment_title ? " · " + order.assignment_title : "")),
+    );
+    if (order.payment && order.status === "pending") {
+      what.append(el("div", { class: "muted" }, "Платёж: " + (PAYMENT_STATUS[order.payment.status] || order.payment.status)));
+    }
+    const tools = el("div", { class: "tools" }, el("span", { class: "tag " + order.status, "data-status": order.status }, ORDER_STATUS[order.status] || order.status));
+    if (order.status === "pending") {
+      tools.append(
+        el("button", { class: "ghost", "data-action": "qr", onclick: () => pay(order, "qr") }, "QR"),
+        el("button", { class: "ghost", "data-action": "link", onclick: () => pay(order, "card") }, "Ссылка"),
+      );
+    }
+    box.append(el("div", { class: "order", "data-order": order.id }, what, tools));
+    if (shownOrder === order.id) renderPanel(order);
+  }
+}
+
+async function load() {
+  if (busy) return;
+  busy = true;
+  try {
+    renderOrders(await request("/orders"));
+    $("list-err").textContent = "";
+  } catch (error) {
+    if (!failed(error)) $("list-err").textContent = error.message;
+  } finally {
+    busy = false;
+  }
+}
+
+async function loadAssignments() {
+  try {
+    const list = await request("/assignments");
+    for (const assignment of list) {
+      $("o-assignment").append(el("option", { value: assignment.id }, assignment.title));
+    }
+  } catch {}
+}
+
+$("o-create").addEventListener("click", async () => {
+  $("o-err").textContent = "";
+  const amount = $("o-amount").value.trim().replace(/\s/g, "").replace(",", ".");
+  if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
+    $("o-err").textContent = "Сумма: положительное число, до двух знаков после запятой";
+    return;
+  }
+  const body = {
+    student_name: $("o-name").value,
+    description: $("o-desc").value,
+    amount,
+    assignment_id: $("o-assignment").value || null,
+  };
+  $("o-create").disabled = true;
+  try {
+    await request("/orders", { method: "POST", body: JSON.stringify(body) });
+    $("o-name").value = "";
+    $("o-desc").value = "";
+    $("o-amount").value = "";
+    await load();
+  } catch (error) {
+    if (!failed(error)) $("o-err").textContent = error.message;
+  } finally {
+    $("o-create").disabled = false;
+  }
+});
+$("pay-close").addEventListener("click", () => {
+  shownOrder = null;
+  $("pay-panel").classList.add("hidden");
+});
+
+if (!token) {
+  $("need-login").classList.remove("hidden");
+} else {
+  $("app").classList.remove("hidden");
+  load();
+  loadAssignments();
+  setInterval(() => { if (!document.hidden) load(); }, 3000);
+}
+</script>
+</body>
+</html>

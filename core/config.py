@@ -98,6 +98,17 @@ class Settings(BaseSettings):
     AI_PRACTICE_QUEUE_MAX: int = Field(default=10, ge=1)
     AI_PRACTICE_JOB_TTL_SECONDS: int = Field(default=600, ge=10)
 
+    PAYMENT_ENABLED: bool = False
+    PAYMENT_MOCK_ENABLED: bool = False
+    PAYMENT_PROVIDER_URL: str = "http://127.0.0.1:8000/mock-provider"
+    PAYMENT_PROVIDER_API_KEY: str = ""
+    PAYMENT_WEBHOOK_SECRET: str = ""
+    PAYMENT_PROVIDER_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0, le=30)
+    PAYMENT_WEBHOOK_TOLERANCE_SECONDS: int = Field(default=300, ge=10, le=3600)
+    PAYMENT_CURRENCY: str = Field(default="KZT", pattern=r"^[A-Z]{3}$")
+    PAYMENT_MAX_AMOUNT: int = Field(default=1_000_000, ge=1)
+    PUBLIC_BASE_URL: str = "http://127.0.0.1:8000"
+
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     LOG_FORMAT: Literal["text", "json"] = "text"
     ACCESS_LOG: bool = True
@@ -141,6 +152,19 @@ class Settings(BaseSettings):
             raise ValueError(
                 "WEB_WORKERS > 1 cannot be used with AI_ENABLED: AI jobs live in the memory "
                 "of one process, and a status request served by another would not find them"
+            )
+        if self.PAYMENT_ENABLED or self.PAYMENT_MOCK_ENABLED:
+            for name in ("PAYMENT_PROVIDER_API_KEY", "PAYMENT_WEBHOOK_SECRET"):
+                value = getattr(self, name)
+                if len(value) < 16 or value.strip().lower().startswith(PLACEHOLDERS):
+                    raise ValueError(f"{name} must be a real secret of at least 16 characters")
+            for name in ("PAYMENT_PROVIDER_URL", "PUBLIC_BASE_URL"):
+                if not getattr(self, name).startswith(("http://", "https://")):
+                    raise ValueError(f"{name} must start with http:// or https://")
+        if self.PAYMENT_MOCK_ENABLED and self.WEB_WORKERS > 1:
+            raise ValueError(
+                "PAYMENT_MOCK_ENABLED cannot be used with WEB_WORKERS > 1: the test provider "
+                "keeps its payments in the memory of one process"
             )
         return self
 

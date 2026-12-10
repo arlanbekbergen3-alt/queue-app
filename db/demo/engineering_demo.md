@@ -6,7 +6,16 @@
 
 Скрипт не запустится на `queue_db`. Перед первой записью он проверяет, что приложение по `API_BASE_URL` работает на той же базе, что указана в `DATABASE_URL`.
 
-## Что запустить (PowerShell, папка проекта)
+## Быстрый запуск (PowerShell, папка проекта)
+
+```powershell
+.\db\demo\start_demo.ps1                    # окно 1: приложение на queue_demo, откроет браузер
+.\db\demo\start_demo.ps1 -EngineeringDemo   # окно 2: это демо
+```
+
+Порт 8000 занят `queue_api` — запустите оба окна с `-Port 8001`. Скрипт сам берёт пароль из `.env` и задаёт переменные ниже. Если PowerShell не даёт запускать скрипты, используйте `powershell -ExecutionPolicy Bypass -File db\demo\start_demo.ps1`.
+
+## Что запустить вручную (PowerShell, папка проекта)
 
 Пароль в `DATABASE_URL` тот же, что `DB_PASSWORD` в `.env`. Ключ и секрет — демо-строки из [payment_walkthrough.md](payment_walkthrough.md).
 

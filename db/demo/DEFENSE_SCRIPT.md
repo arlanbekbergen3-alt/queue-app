@@ -10,7 +10,7 @@
 
 **За 15 минут:**
 1. `docker compose up -d postgres`. База `queue_demo` готова: если нет, выполните `README.md` → «Подготовка»; потом `demo.sql` и `roles.sql`.
-2. Приложение запущено на `queue_demo` с тестовой оплатой (команда в [payment_walkthrough.md](payment_walkthrough.md)). В браузере открыты вкладки `/orders` (вход `demo_teacher` / `demo-password-2026`) и dbdiagram.io с `er.dbml`.
+2. Приложение запущено на `queue_demo` с тестовой оплатой: `.\db\demo\start_demo.ps1` в PowerShell. Скрипт проверит Docker и базу, возьмёт пароль из `.env` и откроет `/teacher` и `/orders`. Порт 8000 занят `queue_api` — добавьте `-Port 8001` или сначала выполните `docker compose stop web`. Ручной способ — в [payment_walkthrough.md](payment_walkthrough.md). В браузере открыты вкладки `/orders` (вход `demo_teacher` / `demo-password-2026`) и dbdiagram.io с `er.dbml`.
 3. pgAdmin: зарегистрированы два сервера: `queue (docker)` на порту 5434 ([pgadmin.md](pgadmin.md)) и локальный на 5432 (pgAgent). У `queue_demo` открыт Query Tool с `db/demo/demo.sql` (Open File).
 4. Два терминала Git Bash в папке проекта. В первом `docker exec -it queue_db psql -U postgres -d queue_demo`, второй свободен.
 5. В PowerShell задана `DATABASE_URL` на `queue_demo` для `python_demo.py`.
@@ -38,10 +38,10 @@
 
 ## Дополнительно: инженерное демо (около 1 минуты, если спросят про гонки и повторы)
 
-Подробно: [engineering_demo.md](engineering_demo.md). Приложение запущено на `queue_demo` с тестовой оплатой (то же, что для пункта 10). В PowerShell заданы `DATABASE_URL` на `queue_demo` и `PAYMENT_WEBHOOK_SECRET`, тот же, что у приложения.
+Подробно: [engineering_demo.md](engineering_demo.md). Приложение запущено на `queue_demo` с тестовой оплатой (то же, что для пункта 10). Во втором окне PowerShell (с тем же `-Port`, если меняли):
 
 ```powershell
-python -m db.demo.engineering_demo
+.\db\demo\start_demo.ps1 -EngineeringDemo
 ```
 
 Скрипт одновременно отправляет одинаковые запросы и показывает `SELECT` из базы, у каждой проверки ✓ или ✗:

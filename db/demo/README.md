@@ -9,6 +9,7 @@
 | [transactions.sql](transactions.sql), [transactions.md](transactions.md) | BEGIN, COMMIT, ROLLBACK, SAVEPOINT на заказе и оплате; ACID, изоляция в двух окнах |
 | [python_demo.py](python_demo.py) | Python и PostgreSQL: параметры, защита от SQL-инъекции, CRUD, откат транзакции |
 | [payment_walkthrough.md](payment_walkthrough.md) | показ тестовой оплаты по шагам и SELECT до и после |
+| [engineering_demo.py](engineering_demo.py), [engineering_demo.md](engineering_demo.md) | инженерное демо: одновременные входы и вызовы, двойной клик на оплату, повторные и поддельные вебхуки, идемпотентная правка, триггеры журналов |
 | [roles.sql](roles.sql), [roles_check.sql](roles_check.sql) | роли `app_admin`, `app_manager`, `app_user` и проверка через `SET ROLE` |
 | [backup_demo.md](backup_demo.md), [restore_check.sql](restore_check.sql) | `pg_dump` plain и custom, восстановление в `queue_restore_test`, сверка |
 | [pgagent.md](pgagent.md), [pgagent_jobs.sql](pgagent_jobs.sql) | два задания pgAgent: резервная копия и закрытие забытых занятий |

@@ -196,13 +196,14 @@ tbody tr:hover { background:var(--surface); }
     --shadow-lg:0 18px 40px -16px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.03);
   }
 }
-body {
+html {
   background:
     radial-gradient(1100px 520px at 0% -8%, color-mix(in srgb, var(--btn-a) 13%, transparent), transparent 62%),
     radial-gradient(900px 480px at 100% -4%, color-mix(in srgb, var(--btn-b) 11%, transparent), transparent 60%),
     var(--bg);
   background-attachment:fixed;
 }
+body { background:transparent; margin:0; }
 
 main > .top {
   position:sticky; top:0; z-index:30;
@@ -261,6 +262,32 @@ th:first-child { border-top-left-radius:var(--radius-sm); }
 th:last-child { border-top-right-radius:var(--radius-sm); }
 .qr { box-shadow:var(--shadow), var(--shadow-lg); }
 
+/* Заголовки карточек: короткая градиентная метка слева */
+.card > h2:first-child, .card > h3:first-child { display:flex; align-items:center; gap:10px; }
+.card > h2:first-child::before, .card > h3:first-child::before {
+  content:""; flex:0 0 auto; width:4px; height:1.05em; border-radius:4px; background:var(--grad);
+}
+
+/* Раскрывающиеся блоки: системный маркер остаётся (нужен на телефонах), только в цвет акцента */
+details > summary { font-weight:550; color:var(--text); }
+details > summary::marker { color:var(--accent); }
+details > summary:hover { color:var(--accent); }
+
+/* Плитки итогов */
+.tile {
+  position:relative; overflow:hidden;
+  border-color:color-mix(in srgb, var(--border) 85%, transparent) !important;
+  box-shadow:var(--shadow), var(--shadow-lg);
+  transition:transform .15s ease, box-shadow .15s ease;
+}
+.tile::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--grad); }
+.tile b { color:var(--accent); font-variant-numeric:tabular-nums; letter-spacing:-.02em; }
+.tile:hover { transform:translateY(-2px); }
+dl { padding:14px 16px; border-radius:var(--radius); background:var(--card); border:1px solid var(--border); box-shadow:var(--shadow); }
+
+/* Табло: прочерк, когда никто не сдаёт, — спокойный, без зелёной полосы */
+#now.idle { background:none; color:var(--muted); filter:none; }
+
 /* Табло: крупный номер с градиентом, следующие — карточками */
 #now {
   background:linear-gradient(135deg, var(--ok) 0%, #0d9488 100%);
@@ -268,11 +295,11 @@ th:last-child { border-top-right-radius:var(--radius-sm); }
   filter:drop-shadow(0 10px 24px color-mix(in srgb, var(--ok) 30%, transparent));
 }
 #next li {
-  background:var(--card); border:2px solid var(--border) !important; color:var(--text) !important;
+  background:var(--card); border:2px solid var(--border); color:var(--text);
   box-shadow:var(--shadow), var(--shadow-lg);
 }
 #next li:first-child {
-  border-color:transparent !important; color:#fff !important; background:var(--grad);
+  border-color:transparent; color:#fff; background:var(--grad);
   box-shadow:var(--glow), var(--shadow-lg);
 }
 #next li:first-child small { color:rgba(255,255,255,.85); }
@@ -293,7 +320,8 @@ footer button:hover:not(:disabled) { background:var(--surface-2); color:var(--te
   *, *::before, *::after { animation:none !important; transition:none !important; }
 }
 @media print {
-  body { background:#fff; }
+  html, body { background:#fff; }
+  .tile, dl { box-shadow:none; }
   main > .top { position:static; backdrop-filter:none; }
   .card { box-shadow:none; }
   main > .top h1::before, main > header h1::before, main > h1:first-child::before { display:none; }

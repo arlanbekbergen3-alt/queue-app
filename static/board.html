@@ -7,24 +7,23 @@
 <link rel="stylesheet" href="/ui.css">
 <style>
   * { box-sizing: border-box; }
-  body { margin:0; font:20px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:#fff; color:#111; min-height:100vh; }
+  body { margin:0; font:20px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:transparent; color:var(--text); min-height:100vh; }
   main { min-height:100vh; display:flex; flex-direction:column; padding:4vh 5vw; gap:3vh; }
   header { display:flex; justify-content:space-between; align-items:baseline; gap:24px; flex-wrap:wrap; }
   h1 { margin:0; font-size:clamp(22px, 3.2vw, 44px); font-weight:600; }
   .code { font-size:clamp(22px, 3.2vw, 44px); font-weight:700; letter-spacing:.12em; }
-  .label { font-size:clamp(18px, 2.4vw, 32px); color:#555; margin:0; }
-  #now { font-size:clamp(64px, 16vw, 220px); font-weight:800; line-height:1; color:#15803d; }
+  .label { font-size:clamp(18px, 2.4vw, 32px); color:var(--muted); margin:0; }
+  #now { font-size:clamp(64px, 16vw, 220px); font-weight:800; line-height:1; }
   #now-name { font-size:clamp(24px, 4vw, 56px); font-weight:600; min-height:1.2em; }
   #next { display:flex; flex-wrap:wrap; gap:2vw; margin:0; padding:0; list-style:none; }
-  #next li { font-size:clamp(32px, 6vw, 88px); font-weight:700; padding:.1em .45em; border:3px solid #d4d4d8; border-radius:16px; }
-  #next li:first-child { border-color:#2563eb; color:#1d4ed8; }
-  #next li small { display:block; font-size:.35em; font-weight:600; color:#444; }
-  .muted { color:#555; }
+  #next li { font-size:clamp(32px, 6vw, 88px); font-weight:700; padding:.1em .45em; border-radius:16px; }
+  #next li small { display:block; font-size:.35em; font-weight:600; }
+  .muted { color:var(--muted); }
   #note { font-size:clamp(24px, 3.5vw, 48px); font-weight:600; }
   footer { margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
-  footer button { font:inherit; font-size:16px; padding:10px 16px; border-radius:10px; border:1px solid #d4d4d8; background:#fff; color:#111; cursor:pointer; }
+  footer button { font:inherit; font-size:16px; padding:10px 16px; border-radius:10px; border:1px solid var(--border-strong); background:var(--card); color:var(--text); cursor:pointer; }
   .hidden { display:none !important; }
-  #stale { color:#b45309; font-weight:600; }
+  #stale { color:var(--warn); font-weight:600; }
   #lottery-hash { font:700 clamp(28px, 5vw, 64px)/1.2 ui-monospace,Consolas,monospace; letter-spacing:.06em; }
 </style>
 </head>
@@ -36,7 +35,7 @@
   </header>
   <section id="serving">
     <p class="label">Сейчас сдаёт</p>
-    <div id="now">—</div>
+    <div id="now" class="idle">—</div>
     <div id="now-name"></div>
   </section>
   <section id="upcoming">
@@ -93,6 +92,7 @@ function render(queue) {
   const waiting = queue.entries.filter((e) => e.status === "waiting");
   const pool = queue.order_mode === "lottery" && !queue.lottery_done;
   $("now").textContent = called ? "№ " + called.ticket : "—";
+  $("now").classList.toggle("idle", !called);
   $("now-name").textContent = called && showNames ? called.name : "";
   const list = $("next");
   list.replaceChildren();

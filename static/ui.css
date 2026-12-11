@@ -268,18 +268,9 @@ th:last-child { border-top-right-radius:var(--radius-sm); }
   content:""; flex:0 0 auto; width:4px; height:1.05em; border-radius:4px; background:var(--grad);
 }
 
-/* Раскрывающиеся блоки: аккуратная стрелка вместо системного треугольника */
-details > summary {
-  list-style:none; display:flex; align-items:center; gap:8px; min-height:40px;
-  font-weight:550; color:var(--text); border-radius:var(--radius-sm);
-}
-details > summary::-webkit-details-marker { display:none; }
-details > summary::before {
-  content:""; flex:0 0 auto; width:8px; height:8px; margin:0 4px 0 2px;
-  border-right:2px solid var(--accent); border-bottom:2px solid var(--accent);
-  transform:rotate(-45deg); transition:transform .18s ease;
-}
-details[open] > summary::before { transform:rotate(45deg); }
+/* Раскрывающиеся блоки: системный маркер остаётся (нужен на телефонах), только в цвет акцента */
+details > summary { font-weight:550; color:var(--text); }
+details > summary::marker { color:var(--accent); }
 details > summary:hover { color:var(--accent); }
 
 /* Плитки итогов */

@@ -220,11 +220,9 @@ main > .top a.active, main > .top a[aria-current="page"] { background:var(--badg
 .card {
   border-color:color-mix(in srgb, var(--border) 85%, transparent);
   box-shadow:var(--shadow), var(--shadow-lg);
-  animation:ui-rise .38s cubic-bezier(.2,.7,.2,1) both;
 }
-main > .card:nth-of-type(2), main > section.card:nth-of-type(2) { animation-delay:.05s; }
-main > .card:nth-of-type(3), main > section.card:nth-of-type(3) { animation-delay:.1s; }
-@keyframes ui-rise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+/* Шапка прилипает к верху: при scrollIntoView карточка не должна уходить под неё */
+main:has(> .top) .card { scroll-margin-top:120px; }
 
 input, select, textarea { background:color-mix(in srgb, var(--surface) 60%, var(--card)); }
 input:focus, select:focus, textarea:focus { background:var(--card); }
@@ -271,7 +269,7 @@ th:last-child { border-top-right-radius:var(--radius-sm); }
 }
 #next li {
   background:var(--card); border:2px solid var(--border) !important; color:var(--text) !important;
-  box-shadow:var(--shadow), var(--shadow-lg); animation:ui-rise .4s ease both;
+  box-shadow:var(--shadow), var(--shadow-lg);
 }
 #next li:first-child {
   border-color:transparent !important; color:#fff !important; background:var(--grad);

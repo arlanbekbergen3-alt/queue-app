@@ -182,6 +182,107 @@ tbody tr:hover { background:var(--surface); }
 ::-webkit-scrollbar { width:10px; height:10px; }
 ::-webkit-scrollbar-thumb { background:color-mix(in srgb, var(--muted) 35%, transparent); border-radius:99px; border:2px solid transparent; background-clip:padding-box; }
 
+/* ---------- Слой оформления: глубина, градиенты, движение ---------- */
+:root {
+  --btn-a:#4f46e5; --btn-b:#7c3aed;
+  --grad:linear-gradient(135deg, var(--btn-a) 0%, var(--btn-b) 100%);
+  --radius:16px; --radius-sm:10px;
+  --shadow-lg:0 14px 34px -14px rgba(67,56,202,.30), 0 4px 10px -4px rgba(16,24,40,.06);
+  --glow:0 8px 20px -8px color-mix(in srgb, var(--btn-b) 65%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --btn-a:#5b54f0; --btn-b:#8b5cf6;
+    --shadow-lg:0 18px 40px -16px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.03);
+  }
+}
+body {
+  background:
+    radial-gradient(1100px 520px at 0% -8%, color-mix(in srgb, var(--btn-a) 13%, transparent), transparent 62%),
+    radial-gradient(900px 480px at 100% -4%, color-mix(in srgb, var(--btn-b) 11%, transparent), transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+}
+
+main > .top {
+  position:sticky; top:0; z-index:30;
+  margin:-20px -16px 20px; padding:14px 16px 12px;
+  border-radius:0 0 var(--radius) var(--radius);
+  background:color-mix(in srgb, var(--bg) 74%, transparent);
+  -webkit-backdrop-filter:saturate(1.5) blur(14px); backdrop-filter:saturate(1.5) blur(14px);
+  border-bottom-color:color-mix(in srgb, var(--border) 70%, transparent);
+}
+main > .top h1::before, main > header h1::before, main > h1:first-child::before {
+  box-shadow:0 6px 14px -6px color-mix(in srgb, var(--btn-b) 80%, transparent), 0 0 0 1px rgba(255,255,255,.25) inset;
+}
+main > .top a.active, main > .top a[aria-current="page"] { background:var(--badge-bg); color:var(--badge-fg); }
+
+.card {
+  border-color:color-mix(in srgb, var(--border) 85%, transparent);
+  box-shadow:var(--shadow), var(--shadow-lg);
+  animation:ui-rise .38s cubic-bezier(.2,.7,.2,1) both;
+}
+main > .card:nth-of-type(2), main > section.card:nth-of-type(2) { animation-delay:.05s; }
+main > .card:nth-of-type(3), main > section.card:nth-of-type(3) { animation-delay:.1s; }
+@keyframes ui-rise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+
+input, select, textarea { background:color-mix(in srgb, var(--surface) 60%, var(--card)); }
+input:focus, select:focus, textarea:focus { background:var(--card); }
+
+button { background:var(--grad); border-color:transparent; }
+button:hover:not(:disabled) { background:var(--grad); filter:brightness(1.07); box-shadow:var(--glow); transform:translateY(-1px); }
+button:active:not(:disabled) { transform:translateY(0); filter:brightness(.97); box-shadow:none; }
+button.ghost:hover:not(:disabled), .sessions button:hover:not(:disabled), .pts button:hover:not(:disabled),
+.chips button:hover:not(:disabled), .roster button:hover:not(:disabled), .tabs button:hover:not(:disabled),
+button.ok:hover:not(:disabled), button.warn:hover:not(:disabled), button.bad:hover:not(:disabled) { filter:none; }
+button.ghost:hover:not(:disabled), .sessions button:hover:not(:disabled), .pts button:hover:not(:disabled),
+.chips button:hover:not(:disabled), .roster button:hover:not(:disabled) {
+  box-shadow:0 4px 12px -6px rgba(16,24,40,.18); border-color:color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+}
+button.ok:hover:not(:disabled) { box-shadow:0 8px 20px -8px color-mix(in srgb, var(--ok-btn) 70%, transparent); }
+button.warn:hover:not(:disabled) { box-shadow:0 8px 20px -8px color-mix(in srgb, var(--warn-btn) 70%, transparent); }
+button.bad:hover:not(:disabled) { box-shadow:0 8px 20px -8px color-mix(in srgb, var(--bad-btn) 70%, transparent); }
+.pts button.on, .chips button.on, .roster button.on,
+.pts button.on:hover:not(:disabled), .chips button.on:hover:not(:disabled), .roster button.on:hover:not(:disabled) {
+  background:var(--grad); border-color:transparent; color:#fff;
+}
+
+.tabs { display:inline-flex; gap:4px; padding:4px; border-radius:12px; background:var(--surface-2); border:1px solid var(--border); }
+.tabs button, .tabs button:hover:not(:disabled) {
+  background:transparent; border:1px solid transparent; box-shadow:none; color:var(--muted); transform:none; min-height:40px;
+}
+.tabs button:hover:not(:disabled) { color:var(--text); }
+.tabs button.active, .tabs button.active:hover:not(:disabled) {
+  background:var(--card); color:var(--text); border-color:var(--border); box-shadow:0 1px 3px rgba(16,24,40,.12);
+}
+
+.sessions button { border-left-width:4px; }
+.sessions button:hover:not(:disabled) { border-left-color:var(--btn-b); transform:translateX(2px); }
+.badge, .pill { border-color:transparent; box-shadow:0 0 0 1px color-mix(in srgb, var(--badge-fg) 14%, transparent) inset; }
+th:first-child { border-top-left-radius:var(--radius-sm); }
+th:last-child { border-top-right-radius:var(--radius-sm); }
+.qr { box-shadow:var(--shadow), var(--shadow-lg); }
+
+/* Табло: крупный номер с градиентом, следующие — карточками */
+#now {
+  background:linear-gradient(135deg, var(--ok) 0%, #0d9488 100%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  filter:drop-shadow(0 10px 24px color-mix(in srgb, var(--ok) 30%, transparent));
+}
+#next li {
+  background:var(--card); border:2px solid var(--border) !important; color:var(--text) !important;
+  box-shadow:var(--shadow), var(--shadow-lg); animation:ui-rise .4s ease both;
+}
+#next li:first-child {
+  border-color:transparent !important; color:#fff !important; background:var(--grad);
+  box-shadow:var(--glow), var(--shadow-lg);
+}
+#next li:first-child small { color:rgba(255,255,255,.85); }
+#next li small { color:var(--muted); }
+.label { color:var(--muted); }
+footer button { box-shadow:var(--shadow-sm); }
+footer button:hover:not(:disabled) { background:var(--surface-2); color:var(--text); box-shadow:var(--shadow); filter:none; }
+
 @media (max-width: 600px) {
   h1 { font-size:21px; }
   main > .top, main > header { margin-bottom:16px; }
@@ -195,6 +296,7 @@ tbody tr:hover { background:var(--surface); }
 }
 @media print {
   body { background:#fff; }
+  main > .top { position:static; backdrop-filter:none; }
   .card { box-shadow:none; }
   main > .top h1::before, main > header h1::before, main > h1:first-child::before { display:none; }
 }
